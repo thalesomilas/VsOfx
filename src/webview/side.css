@@ -1,0 +1,215 @@
+/* ---- e-book sidebar: index and notes (EPUB and DjVu) ---- */
+.book-side {
+  flex: none;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+  border-right: 1px solid var(--tb-border);
+  font-size: 12px;
+}
+.book-side[hidden],
+.side-pane[hidden],
+.side-tabs[hidden] {
+  display: none;
+}
+.side-tabs {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--tb-border);
+}
+.side-tab {
+  flex: 1;
+  padding: 5px 6px;
+  background: transparent;
+  color: inherit;
+  border: none;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.side-tab:hover {
+  background: var(--tb-hover);
+}
+.side-tab[aria-selected='true'] {
+  border-bottom-color: var(--vscode-focusBorder, #007acc);
+}
+.side-pane {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.side-tab:focus-visible,
+.side-filter:focus-visible,
+.book-toc-entry:focus-visible,
+.notes-bar button:focus-visible,
+.note-place:focus-visible,
+.note-del:focus-visible,
+.note-text:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+.side-empty {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.5;
+}
+.side-empty[hidden] {
+  display: none;
+}
+
+/* index */
+.side-filter {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 16px);
+  margin: 6px 8px;
+  padding: 3px 6px;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--tb-border));
+  border-radius: 2px;
+}
+.side-index ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+.side-index li[hidden] {
+  display: none;
+}
+.book-toc-entry {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 8px 3px calc(8px + var(--depth, 0) * 14px);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-toc-entry:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+.book-toc-entry[aria-current] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, inherit);
+  font-weight: 600;
+}
+.book-toc-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.book-toc-hint {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: normal;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* notes */
+.notes-bar {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+.notes-bar button {
+  padding: 3px 8px;
+  font: inherit;
+  cursor: pointer;
+  color: var(--vscode-button-secondaryForeground, inherit);
+  background: var(--vscode-button-secondaryBackground, transparent);
+  border: 1px solid var(--tb-border);
+  border-radius: 2px;
+}
+.notes-bar .notes-add {
+  flex: 1;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  border-color: transparent;
+}
+.notes-bar button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.notes-bar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 12px;
+}
+.note {
+  margin-bottom: 8px;
+  border: 1px solid var(--tb-border);
+  border-radius: 3px;
+}
+.note-head {
+  display: flex;
+  align-items: center;
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.12));
+}
+.note-place {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  text-align: left;
+  font: inherit;
+  color: var(--vscode-textLink-foreground);
+  background: none;
+  border: none;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.note-place:hover {
+  text-decoration: underline;
+}
+.note-del {
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--vscode-descriptionForeground);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.note-del:hover,
+.note-del.armed {
+  color: var(--vscode-errorForeground);
+}
+.note-text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 4.5em;
+  padding: 5px 6px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.45;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: none;
+  border-top: 1px solid var(--tb-border);
+}

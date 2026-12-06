@@ -152,8 +152,10 @@ The host validates every received edit with `isEdit` before storing it.
 ### 5.3 Host ↔ webview messages
 | Direction | Messages |
 |---|---|
-| host → webview | `init {format, bytes, edits, readonly}`, `apply {edit}` (undo, redo, mirror to other editors), `requestSave {requestId}` |
-| webview → host | `ready`, `edit {edit}`, `saveResult {requestId, bytes}`, `saveError`, `error`, `reopenAsText`, `openLink {href}`, `command {undo\|redo\|save}`, `securityViolation` |
+| host → webview | `init {format, bytes, edits, readonly, notes?}`, `apply {edit}` (undo, redo, mirror to other editors), `requestSave {requestId}` |
+| webview → host | `ready`, `edit {edit}`, `saveResult {requestId, bytes}`, `saveError`, `error`, `reopenAsText`, `openLink {href}`, `command {undo\|redo\|save}`, `securityViolation`, `notes {notes}` (book formats only) |
+
+Notes of e-books are not part of the document or its edits: the host keeps them in `globalState` under `vsofx.notes:<file uri>`, sanitizes them with `sanitizeNotes` (`shared/notes.ts`, also used by the webview) and sends them in `init`; the webview posts the whole list after every change.
 
 `bytes` are `Uint8Array`s (AD-19); receivers read them with `asBytes()`, which also accepts the old base64 string.
 
@@ -248,6 +250,7 @@ Today every paragraph is its own `contenteditable` (`data-p` = paragraph index).
 | AD-21 | One format worker per family | Measured: the single worker was 1942 KiB (exceljs 923, pdf-lib 448); now sheet 1078, doc 378, pdf 593. +50 KB gzip in the package for about 80 % less code parsed for Word/Writer/slides. A blob: worker cannot `importScripts` under the CSP, so each family is a separate worker source. |
 | AD-20 **(planned)** | Toolbar overflow menu | Narrow editor groups (split view) keep a one-row toolbar. |
 | AD-22 | E-books: EPUB with own code in the doc worker; DjVu with djvu-rs (WebAssembly) in its own worker, `'wasm-unsafe-eval'` only in DjVu webviews | EPUB is zip + XHTML, which the doc worker already handles; the sanitizer gets a book tag set and internal links. DjVu needs a real decoder; the only JS one is GPL. The CSP exception is the narrowest one WebAssembly needs and applies only where it is used; an integration test fails without it. +305 KB in the package. |
+| AD-23 | E-book notes in VS Code `globalState`, keyed by file URI, not in the book | The books are read-only and often live in shared folders; writing next to or into them would be surprising and may fail. `globalState` needs no new permission and no file access. Cost: notes do not follow a moved or renamed file and are not synced live between two open tabs. Both sides sanitize and cap the list (200 notes, 10,000 characters). |
 
 ## 10. Quality Requirements
 

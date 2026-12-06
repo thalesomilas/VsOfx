@@ -20,6 +20,9 @@ export function formatFromPath(path: string): Format | undefined {
 
 export const isTextFormat = (f: Format): boolean => f === 'csv';
 
+/** E-books: formats that can carry the reader's notes. */
+export const isBookFormat = (f: Format | undefined): boolean => f === 'epub' || f === 'djvu';
+
 /** Formats that are only viewed (never edited, never saved with changes). */
 export const isViewOnlyFormat = (f: Format | undefined): boolean => f === 'pptx' || f === 'odp' || f === 'odg' || f === 'epub' || f === 'djvu';
 
@@ -337,6 +340,8 @@ export interface BookModel {
   type: 'book';
   title: string;
   author?: string;
+  /** Language code of the book (dc:language), for hyphenation and screen readers. */
+  language?: string;
   /**
    * Sanitized HTML of each spine item. Element ids are prefixed per chapter (`c<chapter>-<id>`) so they stay
    * unique when all chapters are shown on one page; links inside the book carry `data-target="<chapter>"` or

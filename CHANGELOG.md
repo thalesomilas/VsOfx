@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- E-books: Index sidebar (button at the left of the toolbar, off by default). EPUB: the book's table of contents, or the headings and chapters when the book has none. DjVu: one entry per page with the first words of its text. Click an entry to jump there; the current place is marked; long indexes have a filter box.
+- E-books: Notes sidebar (second button). Write notes about the place you are reading, jump back to a note, delete it, or copy all notes as text. Notes are kept in VS Code's own storage on this computer, per book (by file location). They are never written into or next to the book. Up to 200 notes of 10,000 characters per book. Not synced between two open tabs of the same book; moving or renaming the file starts with no notes.
+- EPUB: improved Paper view. Each chapter is a sheet of paper with book typography (serif, justified text, hyphenation, indented paragraphs) and a sheet number; a second button picks the paper colour (white, cream, sepia). The book's language is used for hyphenation.
+- DjVu: a page number under each page.
+
 ## 1.6.0 (2026-12-06)
 - E-books: EPUB files (.epub) open in a reader: chapters in reading order, pictures, links between chapters, a Contents sidebar from the book's table of contents, Find, zoom and Paper view. Read-only. Books protected by DRM are refused with a message; scripts, styles and remote content in the book are never loaded.
 - E-books: DjVu files (.djvu, .djv) open in a page viewer: pages are drawn as you scroll, page buttons, zoom, Find in the text layer (when the file has one), Print of all pages. Read-only. The decoder (djvu-rs, MIT) is WebAssembly that loads only for DjVu files; their editor page may compile WebAssembly, nothing else changes in the security policy. Indirect DjVu (an index file with separate page files) is not supported.

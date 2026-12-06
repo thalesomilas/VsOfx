@@ -25,7 +25,7 @@ A button bar sits above each document:
 - **Word and ODT:** Outline (headings), ¶ (formatting marks), Paper view (white page in any theme), word count.
 - **Word only:** Bold, Italic (Ctrl+B / Ctrl+I), Code, Heading (cycles H1 → H2 → H3 → normal), bulleted / numbered list, task box (☐ → ☑ → none), Quote, Link (Ctrl+K), insert a 3×3 table below. Shift+Enter is a line break inside a paragraph; pasting inserts plain text.
 - **Spreadsheets and CSV:** Find & Replace (Ctrl+H; Replace all is one undo step), zoom.
-- **E-books:** EPUB: Contents (the book's table of contents), Find, zoom, Paper view. DjVu: page buttons, zoom, Find (when the file has a text layer).
+- **E-books:** Index sidebar (EPUB: table of contents or headings; DjVu: pages with their first words), optional Notes sidebar (kept in VS Code's storage on this computer, per book; never written into the book; Copy all), Find, zoom. EPUB: Paper view with chapter sheets and a paper colour (white, cream, sepia). DjVu: page buttons, Find (when the file has a text layer).
 - **Excel and ODS:** name box and formula bar, Freeze row, Filter (view only, sheets up to 1,000 rows; the first row is the header). Freeze and filter are not saved into the file.
 - **Spreadsheets and CSV keys:** Ctrl+Arrow (edge of the data), Home / End, Ctrl+Home / Ctrl+End, Page Up / Down, Shift to select; Ctrl+D / Ctrl+R fill down / right (formula references move along).
 

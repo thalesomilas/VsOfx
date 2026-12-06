@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PagesModel, RenderedPage } from '../src/shared/model.ts';
 import { createToolbar } from '../src/webview/ui/toolbar.ts';
-import { setStatusSink } from '../src/webview/viewState.ts';
+import type { Note } from '../src/shared/notes.ts';
+import { getNotes, initNotes } from '../src/webview/notes.ts';
+import { initViewState, setStatusSink } from '../src/webview/viewState.ts';
 import { PRINT_DPI, renderPagesView } from '../src/webview/views/pagesView.ts';
 
 // A controllable IntersectionObserver: tests decide which pages are "near the viewport".
@@ -61,7 +63,7 @@ const boxes = () => [...root.querySelectorAll<HTMLElement>('.pages-page')];
 describe('pages view', () => {
   it('lays out placeholder boxes from the model sizes', () => {
     renderPagesView(root, model(3), createToolbar(), async () => pix(1, 1));
-    expect(root.firstElementChild!.className.split(' ')[0]).toBe('pages-scroll');
+    expect(root.querySelector('.book-body > .pages-scroll')).not.toBeNull();
     expect(boxes()).toHaveLength(3);
     // 960 px at 96 dpi are shown 960 CSS px wide at 100 %
     expect(boxes()[0]!.style.width).toBe('960px');
@@ -229,5 +231,70 @@ describe('pages view', () => {
     expect(doc.body.textContent).toContain('Page 2 cannot be displayed.');
     expect(status.some((t) => t === 'Preparing page 3 of 3 for printing')).toBe(true);
     expect(status.at(-1)).toBe('Page 1 of 3');
+  });
+});
+
+
+describe('pages sidebar', () => {
+  let saved: Note[][];
+  beforeEach(() => {
+    saved = [];
+    let store: unknown;
+    initViewState({ getState: () => store, setState: (st) => (store = st) });
+    initNotes([], (n) => saved.push(n));
+  });
+  const tbOf = () => {
+    const tb = createToolbar();
+    document.body.prepend(tb.el);
+    return tb;
+  };
+
+  it('numbers the sheets for the page label under each', () => {
+    renderPagesView(root, model(3), createToolbar(), async () => pix(1, 1));
+    expect(boxes().map((b) => b.dataset['no'])).toEqual(['1', '2', '3']);
+  });
+
+  it('lists the pages with their first words and goes to the page that is clicked', () => {
+    renderPagesView(root, model(4), tbOf(), async () => pix(1, 1));
+    document.querySelector<HTMLButtonElement>('button[title="Index"]')!.click();
+    const entries = [...root.querySelectorAll<HTMLButtonElement>('.book-toc-entry')];
+    expect(entries).toHaveLength(4);
+    expect(entries[0]!.querySelector('.book-toc-label')!.textContent).toBe('Page 1');
+    expect(entries[0]!.querySelector('.book-toc-hint')!.textContent).toBe('nothing special');
+    const scrolled: number[] = [];
+    boxes().forEach((b, i) => (b.scrollIntoView = () => void scrolled.push(i)));
+    entries[2]!.click();
+    expect(scrolled).toEqual([2]);
+    expect(entries[2]!.getAttribute('aria-current')).toBe('location');
+  });
+
+  it('has no hint for pages without a text layer', () => {
+    renderPagesView(root, model(2, false), tbOf(), async () => pix(1, 1));
+    expect(root.querySelector('.book-toc-hint')).toBeNull();
+  });
+
+  it('writes a note at the current page and goes back to it', () => {
+    renderPagesView(root, model(5), tbOf(), async () => pix(1, 1));
+    const scrolled: number[] = [];
+    boxes().forEach((b, i) => (b.scrollIntoView = () => void scrolled.push(i)));
+    document.querySelector<HTMLButtonElement>('button[title="Next page"]')!.click();
+    document.querySelector<HTMLButtonElement>('button[title="Next page"]')!.click();
+    document.querySelector<HTMLButtonElement>('button[title="Notes"]')!.click();
+    root.querySelector<HTMLButtonElement>('.notes-add')!.click();
+    const area = root.querySelector<HTMLTextAreaElement>('.note-text')!;
+    area.value = 'see page 3';
+    area.dispatchEvent(new Event('input'));
+    area.dispatchEvent(new FocusEvent('blur'));
+    expect(getNotes()[0]).toMatchObject({ at: 2, label: 'Page 3', text: 'see page 3' });
+    expect(saved.at(-1)).toEqual(getNotes());
+    document.querySelector<HTMLButtonElement>('button[title="Previous page"]')!.click();
+    root.querySelector<HTMLButtonElement>('.note-place')!.click();
+    expect(scrolled.at(-1)).toBe(2);
+  });
+
+  it('has no sidebar for an empty document', () => {
+    renderPagesView(root, model(0), tbOf(), async () => pix(1, 1));
+    expect(root.querySelector('.book-side')).toBeNull();
+    expect(document.querySelector('button[title="Notes"]')).toBeNull();
   });
 });

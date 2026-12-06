@@ -2,9 +2,10 @@ import * as os from 'os';
 import * as vscode from 'vscode';
 import type { EditorCommand, HostMessage, WebviewMessage } from '../shared/messages';
 import { asBytes } from '../shared/bytes';
+import { sanitizeNotes, type Note } from '../shared/notes';
 import { pdfEditLabel } from '../shared/pdf';
 import { SAFE_HREF } from '../shared/richtext';
-import { formatFromPath, isEdit, isViewOnlyFormat, type Edit, type Format } from '../shared/model';
+import { formatFromPath, isBookFormat, isEdit, isViewOnlyFormat, type Edit, type Format } from '../shared/model';
 import { OfficeDocument } from './OfficeDocument';
 import { buildWebviewHtml, makeNonce } from './webviewHtml';
 
@@ -225,6 +226,11 @@ export class OfficeEditorProvider implements vscode.CustomEditorProvider<OfficeD
         if (id && !this.info.get(panel)?.readonly) void vscode.commands.executeCommand(id);
         break;
       }
+      case 'notes': {
+        // e-book notes: only for e-books, only validated data; the book file is never touched
+        if (isBookFormat(this.info.get(panel)?.format)) void this.saveNotes(document.uri, sanitizeNotes(msg.notes));
+        break;
+      }
       case 'status': {
         const info = this.info.get(panel);
         if (info) {
@@ -304,7 +310,24 @@ ${PRINT_CSS}</style></head><body class="vsofx-print">${String(msg.html)}
       bytes: new Uint8Array(info.document.originalBytes), // a plain copy: VS Code transfers it as it is,
       edits: [...info.document.edits],
       readonly: info.readonly,
+      ...(isBookFormat(info.format) ? { notes: this.loadNotes(info.document.uri) } : {}),
     } satisfies HostMessage);
+  }
+
+  // ---- reader notes (e-books): VS Code's own storage on this machine, keyed by the file's URI ----
+
+  private notesKey = (uri: vscode.Uri): string => `vsofx.notes:${uri.toString()}`;
+
+  private loadNotes(uri: vscode.Uri): Note[] {
+    return sanitizeNotes(this.context.globalState.get<unknown>(this.notesKey(uri)));
+  }
+
+  private async saveNotes(uri: vscode.Uri, notes: Note[]): Promise<void> {
+    try {
+      await this.context.globalState.update(this.notesKey(uri), notes.length ? notes : undefined);
+    } catch (err) {
+      this.log.appendLine(`Could not save notes for ${uri.toString()}: ${errorMessage(err)}`);
+    }
   }
 
   private broadcast(document: OfficeDocument, msg: HostMessage): void {

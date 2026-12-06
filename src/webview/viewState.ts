@@ -9,10 +9,12 @@ export interface ViewState {
   sheet?: number;
   /** PDF: the pages sidebar is open. */
   pdfSidebar?: boolean;
-  /** E-book: the contents sidebar is open. */
-  bookToc?: boolean;
-  /** Word / Writer: show the page as white paper. */
+  /** E-book: the sidebar tab that is open ('' or none: closed). */
+  bookSide?: 'index' | 'notes' | '';
+  /** Word / Writer / e-book: show the page as paper. */
   paper?: boolean;
+  /** E-book paper view: the colour of the paper. */
+  paperTone?: 'white' | 'cream' | 'sepia';
 }
 
 interface StateApi {

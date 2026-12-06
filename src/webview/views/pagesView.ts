@@ -1,5 +1,7 @@
+import '../book.css';
 import '../pages.css';
 import type { PagesModel, RenderedPage } from '../../shared/model';
+import { createBookSide, type IndexEntry } from '../ui/bookSide';
 import { createFindBar, type FindTarget } from '../ui/findBar';
 import { addZoom, createToolbar, type Toolbar } from '../ui/toolbar';
 import { reportStatus } from '../viewState';
@@ -48,13 +50,17 @@ export function renderPagesView(container: HTMLElement, model: PagesModel, tb: T
   const list = document.createElement('div');
   list.className = 'pages-list';
   scroller.appendChild(list);
-  container.appendChild(scroller);
+  const body = document.createElement('div');
+  body.className = 'book-body';
+  body.appendChild(scroller);
+  container.appendChild(body);
 
   const boxes: Box[] = pages.map((p, index) => {
     const el = document.createElement('section');
     el.className = 'pages-page';
     el.dataset['page'] = String(index);
     el.setAttribute('aria-label', `Page ${index + 1}`);
+    el.dataset['no'] = String(index + 1); // drawn under the sheet by CSS
     if (p.text) el.setAttribute('data-has-text', '');
     list.appendChild(el);
     return { index, el, wanted: false, drawnGen: -1, busy: false };
@@ -186,6 +192,25 @@ export function renderPagesView(container: HTMLElement, model: PagesModel, tb: T
     }
   }
 
+  // ---- index (a line per page, with its first words when the page has a text layer) and notes ----
+  const entries: IndexEntry[] = pages.map((p, i) => {
+    const first = (p.text ?? '').replace(/\s+/g, ' ').trim();
+    return { label: `Page ${i + 1}`, ...(first ? { hint: first.length > 60 ? `${first.slice(0, 59)}…` : first } : {}), depth: 0, at: i, go: () => goTo(i) };
+  });
+  const side = total
+    ? createBookSide({
+        tb,
+        entries,
+        title: '',
+        here: () => ({ at: current, label: `Page ${current + 1}` }),
+        jump: (at) => goTo(at),
+      })
+    : undefined;
+  if (side) {
+    body.prepend(side.el);
+    tb.separator();
+  }
+
   // ---- navigation ----
   const status = () => reportStatus(total ? `Page ${current + 1} of ${total}` : '');
 
@@ -218,6 +243,7 @@ export function renderPagesView(container: HTMLElement, model: PagesModel, tb: T
     pageTotal.textContent = `/ ${total || '–'}`;
     prev.disabled = current <= 0;
     next.disabled = current >= total - 1;
+    side?.setCurrent(current);
     status();
   }
 
@@ -342,6 +368,7 @@ export function renderPagesView(container: HTMLElement, model: PagesModel, tb: T
       scroller.removeEventListener('scroll', onScroll);
       document.removeEventListener('keydown', onKey);
       finder.close();
+      side?.dispose();
       for (const b of boxes) {
         b.wanted = false;
         release(b);

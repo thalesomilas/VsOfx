@@ -1,4 +1,5 @@
 import type { Edit, Format } from './model';
+import type { Note } from './notes';
 
 /**
  * File bytes travel as typed arrays: VS Code webviews transfer Uint8Array/ArrayBuffer between the host
@@ -12,7 +13,7 @@ export type EditorCommand = 'undo' | 'redo' | 'save';
 
 /** host -> webview */
 export type HostMessage =
-  | { type: 'init'; format: Format; bytes: Uint8Array; edits: Edit[]; readonly: boolean }
+  | { type: 'init'; format: Format; bytes: Uint8Array; edits: Edit[]; readonly: boolean; /** E-books: the reader's notes on this file. */ notes?: Note[] }
   | { type: 'apply'; edit: Edit }
   | { type: 'requestSave'; requestId: number }
   | { type: 'probe' }; // only sent in extension test mode
@@ -27,6 +28,7 @@ export type WebviewMessage =
   | { type: 'reopenAsText' }
   | { type: 'openLink'; href: string }
   | { type: 'command'; command: EditorCommand }
+  | { type: 'notes'; notes: Note[] } // e-books: the reader's notes changed (host keeps them in VS Code's storage)
   | { type: 'status'; text: string } // short text for the VS Code status bar (word count)
   // printable copy, opened in the system browser (webviews cannot print themselves)
   | { type: 'print'; html: string }

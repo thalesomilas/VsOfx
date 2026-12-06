@@ -1,6 +1,7 @@
 /* Scanned page viewer (DjVu): pages as white sheets on the desk, drawn lazily. */
 .pages-scroll {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   background: var(--desk);
@@ -10,7 +11,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: 32px;
   min-width: min-content;
   padding: 0 24px;
 }
@@ -37,4 +38,16 @@
   justify-content: center;
   color: var(--vscode-descriptionForeground);
   font-size: 13px;
+}
+/* the page number under each sheet, like the number on the desk beside a page */
+.pages-page::before {
+  content: attr(data-no);
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 6px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
 }

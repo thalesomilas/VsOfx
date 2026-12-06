@@ -4,52 +4,6 @@
   min-height: 0;
   display: flex;
 }
-.book-side {
-  flex: none;
-  width: 240px;
-  overflow: auto;
-  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
-  color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
-  border-right: 1px solid var(--tb-border);
-  font-size: 12px;
-}
-.book-side[hidden] {
-  display: none;
-}
-.book-side ul {
-  list-style: none;
-  margin: 0;
-  padding: 4px 0;
-}
-.book-toc-entry {
-  display: block;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 3px 8px 3px calc(8px + var(--depth, 0) * 14px);
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  border-radius: 0;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.book-toc-entry:hover {
-  background: var(--vscode-list-hoverBackground);
-}
-.book-toc-entry:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: -1px;
-}
-.book-toc-entry[aria-current] {
-  background: var(--vscode-list-inactiveSelectionBackground);
-  color: var(--vscode-list-inactiveSelectionForeground, inherit);
-  font-weight: 600;
-}
-
 .book-scroll {
   flex: 1;
   min-width: 0;
@@ -143,18 +97,110 @@
   color: var(--vscode-descriptionForeground);
 }
 
-/* Paper view: the pages as white paper (a view preference, like the Word / Writer one). */
+/* Paper view: every chapter is a sheet of paper on the desk (a view preference; printing has its own HTML). */
+.sheet-no {
+  display: none;
+}
+.chapter-body {
+  min-width: 0;
+}
 .book-doc.paper {
+  --sheet: #fff;
+  --ink: #1e1e1e;
+  --rule: #c8c8c8;
+  --muted: #555;
+  --link: #0b57d0;
+  --pad-y: calc(72px * var(--zoom, 1));
+  --pad-x: calc(96px * var(--zoom, 1));
   max-width: calc(816px * var(--zoom, 1));
-  padding: calc(72px * var(--zoom, 1)) calc(96px * var(--zoom, 1));
-  background: #fff;
-  color: #1e1e1e;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
   color-scheme: only light;
+  font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif;
+  line-height: 1.55;
+  text-align: justify;
+  hyphens: auto;
+}
+.book-doc.paper[data-tone='cream'] {
+  --sheet: #f8f2e1;
+  --ink: #2a2418;
+  --rule: #d6ccb2;
+  --muted: #6a604a;
+}
+.book-doc.paper[data-tone='sepia'] {
+  --sheet: #ecdcb8;
+  --ink: #3a2c14;
+  --rule: #cdb98d;
+  --muted: #6b5a3a;
+  --link: #8a4b08;
+}
+/* the title sheet and one sheet per chapter */
+.book-doc.paper .book-head,
+.book-doc.paper .chapter {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(1056px * var(--zoom, 1));
+  margin: 0 0 calc(24px * var(--zoom, 1));
+  padding: var(--pad-y) var(--pad-x);
+  background: var(--sheet);
+  color: var(--ink);
+  border: none;
   box-shadow: var(--paper-shadow);
 }
-body.vscode-high-contrast .book-doc.paper,
-body.vscode-high-contrast-light .book-doc.paper {
+body.vscode-high-contrast .book-doc.paper .book-head,
+body.vscode-high-contrast-light .book-doc.paper .book-head,
+body.vscode-high-contrast .book-doc.paper .chapter,
+body.vscode-high-contrast-light .book-doc.paper .chapter {
   border: 2px solid var(--vscode-contrastBorder, #6fc3df);
+}
+.book-doc.paper .book-head {
+  justify-content: center;
+  text-align: center;
+  hyphens: manual;
+}
+.book-doc.paper .chapter + .chapter {
+  padding-top: var(--pad-y);
+  border-top: none;
+}
+.book-doc.paper .chapter-body {
+  flex: 1;
+}
+.book-doc.paper .sheet-no {
+  display: block;
+  margin-top: 2em;
+  font-size: 0.8em;
+  text-align: center;
+  color: var(--muted);
+}
+.book-doc.paper .sheet-no::after {
+  content: attr(data-no);
+}
+/* book typography: indented paragraphs without a gap, none under a heading */
+.book-doc.paper .chapter p {
+  margin: 0;
+  text-indent: 1.4em;
+}
+.book-doc.paper .chapter :is(h1, h2, h3, h4, h5, h6, hr, blockquote, pre, table, figure, img, ul, ol) + p,
+.book-doc.paper .chapter-body > p:first-child,
+.book-doc.paper .chapter :is(li, td, th, blockquote, figcaption) p {
+  text-indent: 0;
+}
+.book-doc.paper .chapter :is(h1, h2, h3, h4, h5, h6) {
+  text-align: left;
+  hyphens: manual;
+  text-wrap: balance;
+  break-after: avoid;
+}
+.book-doc.paper .chapter :is(pre, code, table) {
+  text-align: left;
+  hyphens: none;
+}
+.book-doc.paper .chapter li {
+  margin-bottom: 0.3em;
 }
 .book-doc.paper ::selection {
   background: rgba(0, 120, 215, 0.3);
@@ -162,19 +208,22 @@ body.vscode-high-contrast-light .book-doc.paper {
 }
 .book-doc.paper .book-author,
 .book-doc.paper .chapter figcaption {
-  color: #555;
+  color: var(--muted);
 }
 .book-doc.paper .chapter a[data-target],
 .book-doc.paper .chapter a[data-href] {
-  color: #0b57d0;
+  color: var(--link);
 }
-.book-doc.paper .chapter + .chapter,
 .book-doc.paper .chapter td,
 .book-doc.paper .chapter th,
 .book-doc.paper .chapter blockquote,
 .book-doc.paper .chapter hr {
-  border-color: #c8c8c8;
+  border-color: var(--rule);
 }
 .book-doc.paper .chapter pre {
-  background: #f2f2f2;
+  background: rgba(0, 0, 0, 0.06);
+}
+.book-doc.paper .chapter img {
+  max-height: calc(800px * var(--zoom, 1));
+  object-fit: contain;
 }

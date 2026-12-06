@@ -8,6 +8,7 @@ import type { HostMessage, WebviewMessage } from '../shared/messages';
 import { SAFE_HREF } from '../shared/richtext';
 import type { ApplyResult, DocModel, Edit, RenderedPage } from '../shared/model';
 import type { LoadResult, WorkerRequest, WorkerResponse } from './protocol';
+import { initNotes } from './notes';
 import { createToolbar } from './ui/toolbar';
 import type { PdfChunk } from './pdfChunk';
 import { renderBookView } from './views/bookView';
@@ -400,6 +401,7 @@ async function onInit(msg: Extract<HostMessage, { type: 'init' }>): Promise<void
   closeView();
   showLoading(msg.format);
   try {
+    initNotes(msg.notes, (notes) => post({ type: 'notes', notes })); // e-books only; after the old view was closed
     const bytes = ownedBytes(msg.bytes); // own buffer, transferred to the worker (no copy)
     // the PDF chunk carries the PDF format worker; the other families have their own chunk
     const family = workerFamily(msg.format);

@@ -75,6 +75,8 @@ export class EpubAdapter implements FormatAdapter {
     const model: BookModel = { type: 'book', title: meta('title') ?? '', chapters, toc };
     const author = meta('creator');
     if (author) model.author = author;
+    const language = meta('language');
+    if (language && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(language)) model.language = language;
     return model;
   }
 

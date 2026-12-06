@@ -1,5 +1,6 @@
 import type { BookModel } from '../../shared/model';
 import { escapeHtml } from '../sanitize';
+import { createBookSide, type IndexEntry } from '../ui/bookSide';
 import { createFindBar, domFinder } from '../ui/findBar';
 import { addZoom, createToolbar, type Toolbar } from '../ui/toolbar';
 import { patchViewState, reportStatus, viewState } from '../viewState';
@@ -8,23 +9,20 @@ import type { View } from './types';
 
 /**
  * E-book reader (read-only): the chapters one after the other in a single scroll area, with an optional
- * contents sidebar. The chapter HTML comes from the worker's allowlist sanitizer (adapters/epubAdapter.ts),
+ * sidebar (index of the book, the reader's own notes) and a paper view that shows each chapter as a sheet. The chapter HTML comes from the worker's allowlist sanitizer (adapters/epubAdapter.ts),
  * never straight from the book.
  */
 export function renderBookView(container: HTMLElement, model: BookModel, tb: Toolbar = createToolbar()): View {
   container.replaceChildren();
   const body = document.createElement('div');
   body.className = 'book-body';
-  const side = document.createElement('aside');
-  side.className = 'book-side';
-  side.setAttribute('aria-label', 'Contents sidebar');
-  side.hidden = true;
   const scroll = document.createElement('div');
   scroll.className = 'book-scroll';
   const doc = document.createElement('div');
   doc.className = 'book-doc';
+  if (model.language) doc.lang = model.language;
   scroll.appendChild(doc);
-  body.append(side, scroll);
+  body.appendChild(scroll);
   container.appendChild(body);
 
   if (model.title || model.author) {
@@ -55,8 +53,16 @@ export function renderBookView(container: HTMLElement, model: BookModel, tb: Too
     const sec = document.createElement('section');
     sec.className = 'chapter';
     sec.dataset['chapter'] = String(i);
+    const inner = document.createElement('div');
+    inner.className = 'chapter-body';
     // Safe: ch.html was produced by the worker's allowlist sanitizer (no scripts, handlers, styles or remote resources).
-    sec.innerHTML = ch.html;
+    inner.innerHTML = ch.html;
+    // the number at the foot of the sheet in paper view (drawn by CSS from the attribute: it is not text to find)
+    const no = document.createElement('div');
+    no.className = 'sheet-no';
+    no.setAttribute('aria-hidden', 'true');
+    no.dataset['no'] = `${i + 1} / ${model.chapters.length}`;
+    sec.append(inner, no);
     for (const a of sec.querySelectorAll('a[data-target]')) {
       a.setAttribute('tabindex', '0');
       a.setAttribute('role', 'link');
@@ -67,73 +73,106 @@ export function renderBookView(container: HTMLElement, model: BookModel, tb: Too
   const ids = new Map<string, HTMLElement>();
   for (const el of doc.querySelectorAll<HTMLElement>('[id]')) ids.set(el.id, el);
 
-  // ---- toolbar ----
-  const setPressed = (b: HTMLButtonElement, on: boolean) => b.setAttribute(b.hasAttribute('aria-checked') ? 'aria-checked' : 'aria-pressed', String(on));
-  let tocBtn: HTMLButtonElement | undefined;
-  if (model.toc.length) {
-    tocBtn = tb.toggle('', 'Contents', (on) => setSidebar(on), 'sidebar');
+  // ---- index: the book's contents; without one, its headings; without headings, a line per chapter ----
+  const squash = (t: string | null | undefined, max = 80): string => {
+    const x = (t ?? '').replace(/\s+/g, ' ').trim();
+    return x.length > max ? `${x.slice(0, max - 1)}…` : x;
+  };
+  const MAX_ENTRIES = 1000;
+  function buildEntries(): IndexEntry[] {
+    if (model.toc.length) {
+      return model.toc.map((e) => ({ label: e.label, depth: e.depth, at: e.chapter, go: () => goTo(e.chapter, e.anchor) }));
+    }
+    const out: IndexEntry[] = [];
+    const found: { level: number; entry: Omit<IndexEntry, 'depth'> }[] = [];
+    sections.forEach((sec, i) => {
+      const heads = Array.from(sec.querySelectorAll<HTMLElement>('h1, h2, h3')).filter((h) => squash(h.textContent));
+      for (const h of heads) {
+        found.push({
+          level: Number(h.tagName.slice(1)),
+          entry: {
+            label: squash(h.textContent),
+            at: i,
+            go() {
+              h.scrollIntoView({ block: 'start' });
+              setCurrent(i);
+            },
+          },
+        });
+      }
+      if (!heads.length && sections.length > 1) {
+        const first = squash(sec.textContent, 60);
+        found.push({ level: 1, entry: { label: `Chapter ${i + 1}`, ...(first ? { hint: first } : {}), at: i, go: () => goTo(i) } });
+      }
+    });
+    const top = Math.min(...found.map((f) => f.level));
+    for (const f of found.slice(0, MAX_ENTRIES)) out.push({ ...f.entry, depth: f.level - top });
+    return out;
   }
+
+  const labelOfChapter = (i: number): string => {
+    // the entry the reader is under: the first of this chapter, else of the nearest earlier chapter
+    let best: IndexEntry | undefined;
+    for (const e of entries) if (e.at <= i && (!best || e.at > best.at)) best = e;
+    return best && best.at === i ? best.label : '';
+  };
+  const entries = sections.length ? buildEntries() : [];
+
+  // ---- toolbar ----
+  const side = sections.length
+    ? createBookSide({
+        tb,
+        entries,
+        title: model.title,
+        here() {
+          const at = Math.max(0, current);
+          const name = labelOfChapter(at);
+          const sec = sections[at];
+          const frac = sec ? fractionOf(sec) : 0;
+          return { at, ...(frac > 0 ? { frac } : {}), label: name ? `Chapter ${at + 1} · ${name}` : `Chapter ${at + 1}` };
+        },
+        jump(at, frac) {
+          goTo(at);
+          const sec = sections[at];
+          const h = sec?.getBoundingClientRect().height ?? 0;
+          if (frac && h > 0) scroll.scrollTop += frac * h;
+        },
+      })
+    : undefined;
+  if (side) body.prepend(side.el);
+
   const finder = createFindBar(tb.extra, domFinder(doc));
   tb.button('', 'Find in book (Ctrl+F)', () => finder.toggle(), 'search');
   tb.separator();
   addZoom(tb, (z) => scroll.style.setProperty('--zoom', String(z)));
   tb.separator();
-  const paperBtn = tb.toggle('', 'Paper view: show the pages as white paper', (on) => {
+
+  // paper view: every chapter a sheet; the colour of the paper is a separate choice
+  const TONES = ['white', 'cream', 'sepia'] as const;
+  const TONE_NAMES = { white: 'White', cream: 'Cream', sepia: 'Sepia' } as const;
+  let tone: (typeof TONES)[number] = TONES.find((t) => t === viewState().paperTone) ?? 'white';
+  const paperBtn = tb.toggle('', 'Paper view: show each chapter as a sheet of paper', (on) => {
     doc.classList.toggle('paper', on);
+    toneBtn.hidden = !on;
     patchViewState({ paper: on });
   }, 'paper');
-  if (viewState().paper === true) {
-    doc.classList.add('paper');
-    paperBtn.setAttribute('aria-pressed', 'true');
+  const toneBtn = tb.button('', '', () => {
+    tone = TONES[(TONES.indexOf(tone) + 1) % TONES.length]!;
+    applyTone();
+    patchViewState({ paperTone: tone });
+  }, 'tone');
+  function applyTone(): void {
+    doc.dataset['tone'] = tone;
+    const title = `Paper colour: ${TONE_NAMES[tone]} (click for the next colour)`;
+    toneBtn.title = title;
+    toneBtn.setAttribute('aria-label', title);
+    toneBtn.dataset['menuLabel'] = title;
   }
-
-  // ---- contents ----
-  const entryButtons: HTMLButtonElement[] = [];
-  if (model.toc.length) {
-    const nav = document.createElement('nav');
-    nav.setAttribute('aria-label', 'Table of contents');
-    const list = document.createElement('ul');
-    model.toc.forEach((e) => {
-      const li = document.createElement('li');
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'book-toc-entry';
-      b.textContent = e.label;
-      b.title = e.label;
-      b.style.setProperty('--depth', String(e.depth));
-      b.addEventListener('click', () => goTo(e.chapter, e.anchor));
-      li.appendChild(b);
-      list.appendChild(li);
-      entryButtons.push(b);
-    });
-    nav.appendChild(list);
-    side.appendChild(nav);
-  }
-
-  function setSidebar(on: boolean): void {
-    side.hidden = !on;
-    if (tocBtn) setPressed(tocBtn, on);
-    patchViewState({ bookToc: on });
-  }
-  if (tocBtn && viewState().bookToc === true) {
-    side.hidden = false;
-    tocBtn.setAttribute('aria-pressed', 'true');
-  }
-  const onSideKey = (ev: KeyboardEvent) => {
-    if (ev.key === 'Escape' && tocBtn) {
-      setSidebar(false);
-      tocBtn.focus();
-    } else if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && ev.target instanceof HTMLButtonElement) {
-      const li = ev.target.parentElement;
-      const sib = ev.key === 'ArrowDown' ? li?.nextElementSibling : li?.previousElementSibling;
-      const b = sib?.querySelector('button');
-      if (b) {
-        ev.preventDefault();
-        b.focus();
-      }
-    }
-  };
-  side.addEventListener('keydown', onSideKey);
+  applyTone();
+  const paperOn = viewState().paper === true;
+  doc.classList.toggle('paper', paperOn);
+  toneBtn.hidden = !paperOn;
+  if (paperOn) paperBtn.setAttribute('aria-pressed', 'true');
 
   // ---- navigation ----
   let current = -1;
@@ -141,19 +180,14 @@ export function renderBookView(container: HTMLElement, model: BookModel, tb: Too
     if (i === current || i < 0 || i >= sections.length) return;
     current = i;
     reportStatus(`Chapter ${i + 1} of ${sections.length}`);
-    // the entry of this chapter (the first one), else of the nearest earlier chapter
-    let best = -1;
-    let bestChapter = -1;
-    model.toc.forEach((e, k) => {
-      if (e.chapter <= i && e.chapter > bestChapter) {
-        bestChapter = e.chapter;
-        best = k;
-      }
-    });
-    entryButtons.forEach((b, k) => {
-      if (k === best) b.setAttribute('aria-current', 'location');
-      else b.removeAttribute('aria-current');
-    });
+    side?.setCurrent(i);
+  }
+
+  /** How far the top of the reading area is into a chapter (0 to 1); 0 when it cannot be measured. */
+  function fractionOf(sec: HTMLElement): number {
+    const r = sec.getBoundingClientRect();
+    if (r.height <= 0) return 0;
+    return Math.min(1, Math.max(0, (scroll.getBoundingClientRect().top - r.top) / r.height));
   }
 
   function goTo(chapter: number, anchor?: string): void {
@@ -228,7 +262,7 @@ export function renderBookView(container: HTMLElement, model: BookModel, tb: Too
       document.removeEventListener('keydown', onFind);
       scroll.removeEventListener('click', onClick);
       scroll.removeEventListener('keydown', onLinkKey);
-      side.removeEventListener('keydown', onSideKey);
+      side?.dispose();
       observer?.disconnect();
       visible.clear();
       reportStatus('');
