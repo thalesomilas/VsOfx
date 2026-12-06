@@ -59,7 +59,7 @@ const embedWorker = (family) => ({
 });
 
 /** Format workers, one per family, so a document does not parse the libraries of the other families. */
-const FAMILIES = ['sheet', 'doc', 'pdf'];
+const FAMILIES = ['sheet', 'doc', 'pdf', 'djvu'];
 
 const common = {
   bundle: true,

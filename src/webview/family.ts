@@ -1,7 +1,7 @@
 import type { Format } from '../shared/model';
 
 /** Which format worker (dist/worker-<family>.js) opens a format. */
-export type WorkerFamily = 'sheet' | 'doc' | 'pdf';
+export type WorkerFamily = 'sheet' | 'doc' | 'pdf' | 'djvu';
 
 export function workerFamily(format: Format): WorkerFamily {
   switch (format) {
@@ -11,6 +11,8 @@ export function workerFamily(format: Format): WorkerFamily {
       return 'sheet';
     case 'pdf':
       return 'pdf';
+    case 'djvu':
+      return 'djvu';
     default:
       return 'doc';
   }
