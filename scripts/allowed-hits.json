@@ -1,6 +1,12 @@
 {
   "hits": [
     {
+      "file": "worker-djvu.js",
+      "pattern": "fetch(",
+      "count": 1,
+      "reason": "Reviewed: the wasm-bindgen glue of djvu-rs (MIT) calls fetch() only when the init argument is a string, Request or URL. DjvuAdapter always passes the embedded WebAssembly bytes, so it is never reached. The lazy-document classes that take a JS fetch callback are not used. connect-src is 'none' anyway."
+    },
+    {
       "file": "worker-sheet.js",
       "pattern": "importScripts",
       "count": 2,
