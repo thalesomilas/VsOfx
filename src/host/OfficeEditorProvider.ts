@@ -228,7 +228,7 @@ export class OfficeEditorProvider implements vscode.CustomEditorProvider<OfficeD
       case 'status': {
         const info = this.info.get(panel);
         if (info) {
-          info.stats = typeof msg.text === 'string' ? msg.text.slice(0, 40) : undefined;
+          info.stats = typeof msg.text === 'string' ? msg.text.slice(0, 80) : undefined;
           this.updateStatus();
         }
         break;

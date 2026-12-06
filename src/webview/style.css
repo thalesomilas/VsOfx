@@ -304,6 +304,10 @@ table.grid th.corner {
 table.grid th.rowhead {
   z-index: 1;
 }
+/* CSV/TSV: a row whose field count differs from the first row's */
+table.grid th.rowhead.ragged {
+  box-shadow: inset 3px 0 0 var(--vscode-editorWarning-foreground);
+}
 table.grid td.num {
   text-align: right;
 }

@@ -1,10 +1,21 @@
 import type { ApplyResult, CellAlign, CellEdit, CellStyle, CellView, Edit, LinesEdit, SheetData, SheetModel } from '../../shared/model';
-import { MAX_COLS, MAX_LINES_EDIT, MAX_ROWS, validSheetName } from '../../shared/model';
+import { MAX_COLS, MAX_LINES_EDIT, MAX_RAGGED_ROWS, MAX_ROWS, validSheetName } from '../../shared/model';
 import { shiftFormula, translateFormula } from '../../shared/refShift';
 import { createFindBar, type FindTarget } from '../ui/findBar';
 import { createToolbar, type Toolbar } from '../ui/toolbar';
+import { reportStatus } from '../viewState';
 import type { EditHandler, View } from './types';
 import { escapeHtml } from '../sanitize';
+
+const DELIMITER_NAMES: Record<string, string> = { ',': 'Comma', ';': 'Semicolon', '\t': 'Tab', '|': 'Pipe' };
+
+/** CSV/TSV file details for the status line: "Comma · UTF-8 · CRLF", plus the rows with a different number of fields. */
+export function csvStatusText(text: NonNullable<SheetModel['text']>, ragged: number[] = []): string {
+  const parts = [DELIMITER_NAMES[text.delimiter] ?? text.delimiter, text.encoding, text.eol];
+  const k = ragged.length;
+  if (k > 0) parts.push(`${k >= MAX_RAGGED_ROWS ? '10,000+' : k} ${k === 1 ? 'row' : 'rows'} with a different number of fields`);
+  return parts.join(' · ');
+}
 
 const SAFE_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]+)$/i;
 
@@ -162,6 +173,8 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   formulaBar.append(nameBox, fx, formulaText);
   root.append(formulaBar, notice, scroller, tabs);
   container.appendChild(root);
+  // CSV/TSV: the file details also go to the VS Code status bar
+  if (model.text) reportStatus(csvStatusText(model.text, model.sheets[0]?.ragged));
 
   let active = 0;
   const canSheets = !!model.sheetOps && !readonly;
@@ -787,6 +800,13 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     input.addEventListener('blur', () => finish(true));
   }
 
+  /** Tooltip of a column header; CSV/TSV: the header text (row 1) comes first. */
+  function colTitle(c: number): string {
+    const hint = 'Click to select the column, drag the right edge to resize (double-click it: default width)';
+    const head = model.text ? sheet().rows[0]?.[c]?.text : undefined;
+    return head ? `${columnName(c)}: ${head}\n${hint}` : hint;
+  }
+
   // ---- grid ----
   function renderSheet() {
     const s = sheet();
@@ -812,7 +832,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       colgroup.appendChild(col);
       const th = Object.assign(el('th', 'colhead'), { textContent: columnName(c) });
       th.dataset['c'] = String(c);
-      th.title = 'Click to select the column, drag the right edge to resize (double-click it: default width)';
+      th.title = colTitle(c);
       const grip = el('span', 'col-grip');
       grip.dataset['c'] = String(c);
       th.appendChild(grip);
@@ -874,12 +894,17 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     }
     const frag = document.createDocumentFragment();
     if (start > 0) frag.appendChild(spacer(start * ROW_HEIGHT, cols + 1));
+    const ragged = new Set(s.ragged ?? []);
     for (let r = start; r < end; r++) {
       const tr = el('tr');
       tr.dataset['r'] = String(r);
       if (virtual()) tr.style.height = `${ROW_HEIGHT}px`;
       const rh = Object.assign(el('th', 'rowhead'), { textContent: String(r + 1) });
       rh.dataset['r'] = String(r);
+      if (ragged.has(r)) {
+        rh.classList.add('ragged');
+        rh.title = `This row has ${s.rows[r]?.length ?? 0} fields, the first row has ${s.rows[0]?.length ?? 0}`;
+      }
       tr.appendChild(rh);
       for (let c = 0; c < cols; c++) {
         const k = `${r},${c}`;
@@ -968,8 +993,10 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   /** Excel-like status line for 2+ selected cells: Average and Sum of the numeric cells, Count of the non-empty ones. */
   function updateStatus() {
     const g = range();
+    // CSV/TSV: file details are appended (xlsx / ods: nothing)
+    const file = model.text ? csvStatusText(model.text, sheet().ragged) : '';
     if (g.r1 === g.r2 && g.c1 === g.c2) {
-      status.textContent = '';
+      status.textContent = file;
       return;
     }
     let seen = 0;
@@ -990,7 +1017,8 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       }
     }
     const fmt = (n: number) => n.toLocaleString(undefined, { maximumFractionDigits: 10 });
-    status.textContent = nums ? `Average: ${fmt(sum / nums)}   Count: ${count}   Sum: ${fmt(sum)}` : `Count: ${count}`;
+    const stats = nums ? `Average: ${fmt(sum / nums)}   Count: ${count}   Sum: ${fmt(sum)}` : `Count: ${count}`;
+    status.textContent = file ? `${stats} · ${file}` : stats;
   }
 
   function clampPos(r: number, c: number): Pos {
@@ -1083,6 +1111,10 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     s.rowCount = Math.max(s.rowCount, r + 1);
     s.colCount = Math.max(s.colCount, c + 1);
     if (sheetIndex === active) {
+      if (r === 0 && model.text) {
+        const th = thead.querySelector<HTMLElement>(`th.colhead[data-c="${c}"]`);
+        if (th) th.title = colTitle(c);
+      }
       const td = findTd(r, c);
       if (td && !td.classList.contains('editing')) fillCell(td, cell);
       if (r === sel.r && c === sel.c) updateBar();
