@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 (2026-12-06)
 - E-books: EPUB files (.epub) open in a reader: chapters in reading order, pictures, links between chapters, a Contents sidebar from the book's table of contents, Find, zoom and Paper view. Read-only. Books protected by DRM are refused with a message; scripts, styles and remote content in the book are never loaded.
 - E-books: DjVu files (.djvu, .djv) open in a page viewer: pages are drawn as you scroll, page buttons, zoom, Find in the text layer (when the file has one), Print of all pages. Read-only. The decoder (djvu-rs, MIT) is WebAssembly that loads only for DjVu files; their editor page may compile WebAssembly, nothing else changes in the security policy. Indirect DjVu (an index file with separate page files) is not supported.
 - Spreadsheets: Find & Replace (Ctrl+H, or the arrow in the find bar): Replace changes the current cell, Replace all changes every matching cell in all sheets as one undo step. Not offered for read-only sheets.

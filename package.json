@@ -2,7 +2,7 @@
   "name": "vsofx",
   "displayName": "VsOfx",
   "description": "View and edit Office documents (.docx .xlsx .pptx .odt .ods .odp .odg), CSV tables and PDF forms in VS Code; read e-books (.epub .djvu). Sandboxed, no network.",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "publisher": "ThalesoMilas",
   "license": "MIT",
   "icon": "media/icon.png",
