@@ -1,0 +1,180 @@
+/* ---- e-book reader (read-only) ---- */
+.book-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.book-side {
+  flex: none;
+  width: 240px;
+  overflow: auto;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+  border-right: 1px solid var(--tb-border);
+  font-size: 12px;
+}
+.book-side[hidden] {
+  display: none;
+}
+.book-side ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+.book-toc-entry {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 3px 8px 3px calc(8px + var(--depth, 0) * 14px);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-toc-entry:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+.book-toc-entry:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+.book-toc-entry[aria-current] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, inherit);
+  font-weight: 600;
+}
+
+.book-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 16px 64px;
+  background: var(--desk);
+}
+.book-doc {
+  box-sizing: border-box;
+  max-width: calc(70ch + 4em);
+  margin: 0 auto;
+  padding: 1.5em 2em;
+  font-family: var(--vscode-editor-font-family, Georgia, serif);
+  font-size: calc(var(--vscode-editor-font-size, 14px) * 1.15 * var(--zoom, 1));
+  line-height: 1.6;
+  overflow-wrap: break-word;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+}
+.book-head {
+  margin-bottom: 2.5em;
+  text-align: center;
+}
+.book-head h1 {
+  margin: 0 0 0.3em;
+  font-size: 1.8em;
+}
+.book-author {
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+}
+.book-empty {
+  color: var(--vscode-descriptionForeground);
+}
+.chapter {
+  margin-bottom: 3em;
+}
+.chapter + .chapter {
+  padding-top: 2em;
+  border-top: 1px solid var(--tb-border);
+}
+.chapter img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1em auto;
+}
+.chapter p {
+  margin: 0 0 0.8em;
+}
+.chapter blockquote {
+  margin: 1em 0 1em 1.5em;
+  padding-left: 1em;
+  border-left: 3px solid var(--tb-border);
+}
+.chapter pre {
+  overflow-x: auto;
+  padding: 0.6em 0.8em;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.9em;
+  line-height: 1.4;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
+}
+.chapter code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.9em;
+}
+.chapter hr {
+  border: none;
+  border-top: 1px solid var(--tb-border);
+}
+.chapter table {
+  border-collapse: collapse;
+  max-width: 100%;
+}
+.chapter td,
+.chapter th {
+  padding: 0.2em 0.5em;
+  border: 1px solid var(--tb-border);
+}
+.chapter a[data-target],
+.chapter a[data-href] {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.chapter figcaption {
+  font-size: 0.9em;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* Paper view: the pages as white paper (a view preference, like the Word / Writer one). */
+.book-doc.paper {
+  max-width: calc(816px * var(--zoom, 1));
+  padding: calc(72px * var(--zoom, 1)) calc(96px * var(--zoom, 1));
+  background: #fff;
+  color: #1e1e1e;
+  color-scheme: only light;
+  box-shadow: var(--paper-shadow);
+}
+body.vscode-high-contrast .book-doc.paper,
+body.vscode-high-contrast-light .book-doc.paper {
+  border: 2px solid var(--vscode-contrastBorder, #6fc3df);
+}
+.book-doc.paper ::selection {
+  background: rgba(0, 120, 215, 0.3);
+  color: inherit;
+}
+.book-doc.paper .book-author,
+.book-doc.paper .chapter figcaption {
+  color: #555;
+}
+.book-doc.paper .chapter a[data-target],
+.book-doc.paper .chapter a[data-href] {
+  color: #0b57d0;
+}
+.book-doc.paper .chapter + .chapter,
+.book-doc.paper .chapter td,
+.book-doc.paper .chapter th,
+.book-doc.paper .chapter blockquote,
+.book-doc.paper .chapter hr {
+  border-color: #c8c8c8;
+}
+.book-doc.paper .chapter pre {
+  background: #f2f2f2;
+}
