@@ -196,6 +196,66 @@ button:hover {
   box-shadow: 0 0 0 1px var(--vscode-focusBorder);
 }
 
+/* ---- Word / Writer paper view (a view preference; print has its own HTML) ---- */
+.page.paper {
+  width: 100%;
+  max-width: calc(816px * var(--zoom, 1));
+  min-height: calc(1056px * var(--zoom, 1));
+  padding: calc(72px * var(--zoom, 1)) calc(96px * var(--zoom, 1));
+  background: #fff;
+  color: #1e1e1e;
+  caret-color: #1e1e1e;
+  color-scheme: only light;
+  border: none;
+  border-radius: 0;
+  box-shadow: var(--paper-shadow);
+}
+body.vscode-high-contrast .page.paper,
+body.vscode-high-contrast-light .page.paper {
+  border: 2px solid var(--vscode-contrastBorder, #6fc3df);
+}
+.page.paper ::selection {
+  background: rgba(0, 120, 215, 0.3);
+  color: inherit;
+}
+.page.paper a {
+  color: #0b57d0;
+}
+.page.paper h2 {
+  border-bottom-color: #d0d0d0;
+}
+.page.paper td,
+.page.paper th {
+  border-color: #b8b8b8;
+}
+.page.paper tr:first-child > td,
+.page.paper th {
+  background: #f2f2f2;
+}
+.page.paper.marks p::after,
+.page.paper.marks h1::after,
+.page.paper.marks h2::after,
+.page.paper.marks h3::after,
+.page.paper.marks h4::after,
+.page.paper.marks h5::after,
+.page.paper.marks h6::after,
+.page.paper.marks li::after {
+  color: #6e6e6e;
+  opacity: 1;
+}
+.page.paper .editable:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+.page.paper .editable:focus {
+  background: rgba(0, 120, 215, 0.08);
+}
+@media (max-width: 600px) {
+  .page.paper {
+    padding: 1.5em 16px 3em;
+    min-height: 0;
+  }
+}
+
 /* ---- spreadsheets ---- */
 .sheet {
   display: flex;
@@ -774,6 +834,35 @@ table.grid.freeze tbody tr[data-r='0'] th.rowhead {
 }
 
 .tb-select { font: inherit; color: var(--vscode-dropdown-foreground); background: var(--vscode-dropdown-background); border: 1px solid var(--vscode-dropdown-border, var(--tb-border)); border-radius: 2px; padding: 1px 4px; height: 24px; }
+
+/* ---- PDF sidebar and signature pad ---- */
+.pdf-body { flex: 1; min-height: 0; display: flex; }
+.pdf-body > .pdf-scroll { min-width: 0; }
+.pdf-side { flex: none; width: 150px; display: flex; flex-direction: column; min-height: 0; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); border-right: 1px solid var(--tb-border); color: var(--vscode-sideBar-foreground, var(--vscode-foreground)); font-size: 12px; }
+.pdf-side[hidden] { display: none; }
+.pdf-side-tabs { display: flex; flex: none; border-bottom: 1px solid var(--tb-border); }
+.pdf-side-tabs button { flex: 1; padding: 4px 6px; background: transparent; color: inherit; border: none; border-bottom: 2px solid transparent; font: inherit; cursor: pointer; }
+.pdf-side-tabs button:hover { background: var(--tb-hover); }
+.pdf-side-tabs button[aria-selected='true'] { border-bottom-color: var(--vscode-focusBorder, #007acc); }
+.pdf-side-tabs button:focus-visible, .pdf-thumb:focus-visible, .pdf-outline button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.pdf-thumbs, .pdf-outline { flex: 1; min-height: 0; overflow: auto; padding: 8px 0; }
+.pdf-thumbs[hidden], .pdf-outline[hidden] { display: none; }
+.pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; width: calc(100% - 16px); margin: 0 8px 8px; padding: 4px; box-sizing: border-box; background: transparent; color: inherit; border: 2px solid transparent; border-radius: 3px; font: inherit; cursor: pointer; }
+.pdf-thumb:hover { background: var(--tb-hover); }
+.pdf-thumb.current { border-color: var(--vscode-focusBorder, #007acc); background: var(--tb-hover); }
+.pdf-thumb-box { display: flex; align-items: center; justify-content: center; width: 100%; background: #fff; box-shadow: var(--paper-shadow); overflow: hidden; }
+.pdf-thumb canvas { display: block; max-width: 100%; transition: transform 0.15s; }
+.pdf-thumb.deleted .pdf-thumb-box { opacity: 0.35; }
+.pdf-thumb.deleted .pdf-thumb-label { text-decoration: line-through; }
+.pdf-outline ul { list-style: none; margin: 0; padding: 0; }
+.pdf-outline ul ul { padding-left: 12px; }
+.pdf-outline button { display: block; width: 100%; text-align: left; padding: 3px 8px; background: transparent; color: inherit; border: none; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-outline button:hover { background: var(--tb-hover); }
+.sign-pad { position: relative; z-index: 9; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 8px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border-bottom: 1px solid var(--tb-border); }
+.sign-pad[hidden] { display: none; }
+.sign-pad canvas { width: 400px; max-width: 100%; height: 150px; touch-action: none; cursor: crosshair; background: #fff; border: 1px solid var(--vscode-input-border, var(--tb-border)); border-radius: 3px; color-scheme: only light; }
+.sign-pad .sign-actions { display: flex; gap: 6px; align-items: center; }
+.sign-pad .sign-hint { color: var(--vscode-descriptionForeground); font-size: 12px; }
 
 /* ---- loading skeleton (src/shared/skeleton.ts) ---- */
 .skeleton {

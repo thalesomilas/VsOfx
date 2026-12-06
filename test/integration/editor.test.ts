@@ -53,7 +53,7 @@ describe('VsOfx in VS Code', function () {
   let api: TestApi;
 
   before(async () => {
-    const ext = vscode.extensions.getExtension('vsofx.vsofx')!;
+    const ext = vscode.extensions.getExtension('ThalesoMilas.vsofx')!;
     assert.ok(ext, 'extension is installed');
     api = (await ext.activate()) as TestApi;
     assert.ok(api?.probeAll, 'test API is exposed in test mode');

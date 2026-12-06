@@ -1,6 +1,6 @@
 import type { ApplyResult, CellAlign, CellEdit, CellStyle, CellView, Edit, LinesEdit, SheetData, SheetModel } from '../../shared/model';
 import { MAX_COLS, MAX_LINES_EDIT, MAX_ROWS, validSheetName } from '../../shared/model';
-import { shiftFormula } from '../../shared/refShift';
+import { shiftFormula, translateFormula } from '../../shared/refShift';
 import { createFindBar, type FindTarget } from '../ui/findBar';
 import { createToolbar, type Toolbar } from '../ui/toolbar';
 import type { EditHandler, View } from './types';
@@ -332,6 +332,78 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     }
     emitCells(edits);
     return edits.length;
+  }
+
+  // ---- keyboard: jumps (Ctrl+Arrow, Home, End, Page Up / Down) and fill (Ctrl+D / Ctrl+R) ----
+  /** A cell is filled when what the user edits (or, without a formula, what is shown) is not empty. */
+  const filled = (r: number, c: number) => {
+    const cell = cellAt(r, c);
+    return (cell?.input ?? cell?.text ?? '') !== '';
+  };
+  const lastRow = () => Math.max(0, sheet().rowCount - 1);
+  const lastCol = () => Math.max(0, sheet().colCount - 1);
+
+  /**
+   * Excel's Ctrl+Arrow: inside a run of filled cells, the end of the run; otherwise the next filled cell in that
+   * direction; if there is none, the edge of the used area. Cells beyond the used area count as empty.
+   */
+  function edgeJump(p: Pos, dr: number, dc: number): Pos {
+    const inside = (r: number, c: number) => r >= 0 && c >= 0 && r <= lastRow() && c <= lastCol();
+    if ((dr > 0 && p.r > lastRow()) || (dc > 0 && p.c > lastCol())) return p;
+    let r = dr < 0 ? Math.min(p.r + dr, lastRow()) : p.r + dr;
+    let c = dc < 0 ? Math.min(p.c + dc, lastCol()) : p.c + dc;
+    if (dr ? r < 0 || r > lastRow() : c < 0 || c > lastCol()) return p; // already at the edge
+    if (filled(p.r, p.c) && filled(r, c)) {
+      while (inside(r + dr, c + dc) && filled(r + dr, c + dc)) {
+        r += dr;
+        c += dc;
+      }
+      return { r, c };
+    }
+    while (inside(r, c) && !filled(r, c)) {
+      r += dr;
+      c += dc;
+    }
+    if (inside(r, c)) return { r, c };
+    return { r: dr ? (dr > 0 ? lastRow() : 0) : p.r, c: dc ? (dc > 0 ? lastCol() : 0) : p.c };
+  }
+
+  /** Last used column of a row (the last filled cell, or column 0 for an empty row). */
+  function lastUsedCol(r: number): number {
+    for (let c = lastCol(); c > 0; c--) if (filled(r, c)) return c;
+    return 0;
+  }
+
+  /** Rows per Page Up / Page Down: the rows visible in the scroll area (20 when the area has no size). */
+  const pageRows = () => (scroller.clientHeight ? Math.max(1, Math.floor(scroller.clientHeight / ROW_HEIGHT)) : 20);
+
+  /**
+   * Fill down (Ctrl+D) or right (Ctrl+R): the first row (column) of a multi-row (multi-column) selection is copied
+   * into the rest of it; a single row (column) or cell copies from the row (column) before it. Formulas keep their
+   * relative references shifted; CSV text is copied as it is. One undo step.
+   */
+  function fill(down: boolean) {
+    if (readonly) return;
+    finishEdit(true);
+    const g = range();
+    const multi = down ? g.r2 > g.r1 : g.c2 > g.c1;
+    const src = down ? (multi ? g.r1 : g.r1 - 1) : multi ? g.c1 : g.c1 - 1;
+    if (src < 0) return; // nothing above / to the left of the selection
+    const out: { r: number; c: number; value: string }[] = [];
+    const r1 = down && multi ? g.r1 + 1 : g.r1; // first cell to write (the source line is not written)
+    const c1 = !down && multi ? g.c1 + 1 : g.c1;
+    for (let r = r1; r <= g.r2; r++) {
+      for (let c = c1; c <= g.c2; c++) {
+        const [sr, sc] = down ? [src, c] : [r, src];
+        const from = cellAt(sr, sc);
+        const text = from?.input ?? from?.text ?? '';
+        const formula = model.sheetOps && text.length > 1 && text.startsWith('=');
+        out.push({ r, c, value: formula ? '=' + translateFormula(text.slice(1), r - sr, c - sc) : text });
+      }
+    }
+    if (out.length > 100_000) return flash('The selection is too large to fill.');
+    putCells(out);
+    scroller.focus();
   }
 
   // ---- sort ----
@@ -1192,6 +1264,26 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     const td = (ev.target as HTMLElement).closest<HTMLTableCellElement>('td[data-r]');
     if (td) startEdit({ r: Number(td.dataset['r']), c: Number(td.dataset['c']) });
   };
+  /** Where a navigation key moves the cursor from `from`, or undefined for keys that are not navigation. */
+  function navTarget(ev: KeyboardEvent, from: Pos, ctrl: boolean): Pos | undefined {
+    const dirs: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const d = dirs[ev.key];
+    if (d) return ctrl ? edgeJump(from, d[0], d[1]) : { r: from.r + d[0], c: from.c + d[1] };
+    switch (ev.key) {
+      case 'Home':
+        return ctrl ? { r: 0, c: 0 } : { r: from.r, c: 0 };
+      case 'End':
+        return ctrl ? { r: lastRow(), c: lastCol() } : { r: from.r, c: lastUsedCol(from.r) };
+      // Ctrl+Page Up / Down stay with VS Code (switch editor tabs)
+      case 'PageUp':
+        return ctrl ? undefined : { r: from.r - pageRows(), c: from.c };
+      case 'PageDown':
+        return ctrl ? undefined : { r: from.r + pageRows(), c: from.c };
+      default:
+        return undefined;
+    }
+  }
+
   const onKeyDown = (ev: KeyboardEvent) => {
     if (editing) return;
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'a') {
@@ -1206,14 +1298,22 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       autoSum();
       return;
     }
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    const moves: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    const mv = moves[ev.key];
-    if (mv) {
+    if (ev.altKey) return;
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    if (ctrl && !ev.shiftKey && (ev.key.toLowerCase() === 'd' || ev.key.toLowerCase() === 'r')) {
       ev.preventDefault();
-      if (ev.shiftKey) select(ext.r + mv[0], ext.c + mv[1], true, true);
-      else select(sel.r + mv[0], sel.c + mv[1]);
-    } else if (ev.key === 'Tab') {
+      fill(ev.key.toLowerCase() === 'd');
+      return;
+    }
+    // arrows, Ctrl+arrows, Home / End, Ctrl+Home / End, Page Up / Down; with Shift the selection grows from the moving corner
+    const nav = navTarget(ev, ev.shiftKey ? ext : sel, ctrl);
+    if (nav) {
+      ev.preventDefault();
+      select(nav.r, nav.c, true, ev.shiftKey);
+      return;
+    }
+    if (ctrl) return;
+    if (ev.key === 'Tab') {
       ev.preventDefault();
       select(sel.r, sel.c + (ev.shiftKey ? -1 : 1));
     } else if (ev.key === 'Enter' || ev.key === 'F2') {

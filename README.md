@@ -20,15 +20,16 @@ Editing replaces a paragraph's text and keeps the paragraph style and the format
 A button bar sits above each document:
 
 - **All:** **Source** (right edge) shows the file as text: CSV text, the XML parts of Office/OpenDocument packages and the raw PDF (read-only, including unsaved edits). Undo, Redo, Save, Find (Ctrl+F; Enter and Shift+Enter move between matches), zoom (documents and slides).
-- **Word and ODT:** Outline (headings), ¶ (formatting marks), word count.
+- **Word and ODT:** Outline (headings), ¶ (formatting marks), Paper view (white page in any theme), word count.
 - **Word only:** Bold, Italic (Ctrl+B / Ctrl+I), Code, Heading (cycles H1 → H2 → H3 → normal), bulleted / numbered list, task box (☐ → ☑ → none), Quote, Link (Ctrl+K), insert a 3×3 table below. Shift+Enter is a line break inside a paragraph; pasting inserts plain text.
 - **Excel and ODS:** name box and formula bar, Freeze row, Filter (view only, sheets up to 1,000 rows; the first row is the header). Freeze and filter are not saved into the file.
+- **Spreadsheets and CSV keys:** Ctrl+Arrow (edge of the data), Home / End, Ctrl+Home / Ctrl+End, Page Up / Down, Shift to select; Ctrl+D / Ctrl+R fill down / right (formula references move along).
 
 More features are planned; see the [plan](https://github.com/akharon/VsOfx/blob/main/doc/plan.md), Phase 7.
 
 ## PDF forms
 
-Open a `.pdf` and fill the fields directly on the page (text, checkboxes, radio buttons, dropdowns). Press **Design** to edit the form itself: add a text field, checkbox or dropdown (click the button, then the page), drag to move, use the corner handle to resize, and press Delete or the Delete button to remove any field. **＋ Text** prints fixed text on the page; **Image** (or pasting an image) places a PNG or JPEG on the page, which you can drag and resize (Shift resizes freely; very large images are reduced first); **Rotate page** and **Delete page** change the pages. Everything supports Undo/Redo, and the file is only written when you save. Pages are drawn with pdf.js, saving is done with pdf-lib; the PDF's JavaScript never runs.
+Open a `.pdf` and fill the fields directly on the page (text, checkboxes, radio buttons, dropdowns). The sidebar button shows page thumbnails and, if the PDF has them, its bookmarks. **Sign** lets you draw a signature and place it like an image (a picture, not a digital signature). Press **Design** to edit the form itself: add a text field, checkbox or dropdown (click the button, then the page), drag to move, use the corner handle to resize, and press Delete or the Delete button to remove any field. **＋ Text** prints fixed text on the page; **Image** (or pasting an image) places a PNG or JPEG on the page, which you can drag and resize (Shift resizes freely; very large images are reduced first); **Rotate page** and **Delete page** change the pages. Everything supports Undo/Redo, and the file is only written when you save. Pages are drawn with pdf.js, saving is done with pdf-lib; the PDF's JavaScript never runs.
 
 Limits: only Latin (WinAnsi) characters can be saved into fields and printed text; PDFs with non-embedded CJK fonts or JPEG 2000 images may render incompletely; password-protected PDFs are not supported yet. See the [plan](https://github.com/akharon/VsOfx/blob/main/doc/plan.md), Phase 8.
 
@@ -56,7 +57,7 @@ npm run package      # creates vsofx-0.<commits>.0-<commit>.vsix (version and na
 
 In VS Code: *Run and Debug* → "Run Extension", or *Terminal → Run Build Task* → "Package VSIX". Install the result with `code --install-extension vsofx-<version>-<commit>.vsix`.
 
-Sizes (production): `webview.js` ≈ 71 KB; the format workers load per file type: `worker-doc.js` ≈ 378 KB, `worker-sheet.js` ≈ 1.1 MB (mostly exceljs), `pdf.js` ≈ 2.4 MB (pdf.js, PDF view, pdf-lib).
+Sizes (production): `webview.js` ≈ 147 KB; the format workers load per file type: `worker-doc.js` ≈ 378 KB, `worker-sheet.js` ≈ 1.1 MB (mostly exceljs), `pdf.js` ≈ 2.5 MB (pdf.js, PDF view, pdf-lib). The packaged `.vsix` is about 1.3 MB.
 
 ## Settings
 

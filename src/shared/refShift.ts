@@ -63,3 +63,33 @@ export function shiftFormula(formula: string, s: Shift): string {
     })
     .join('');
 }
+
+/**
+ * Copies a formula (without "=") to another cell: relative references move by the row / column distance,
+ * $-anchored parts stay. A reference that would leave the sheet (above row 1, left of column A) becomes #REF!.
+ * Whole-column and whole-row references (A:A, 1:1) are not cell references and stay as they are.
+ */
+export function translateFormula(formula: string, dRow: number, dCol: number): string {
+  if (dRow === 0 && dCol === 0) return formula;
+  return formula
+    .split(/("(?:[^"]|"")*")/)
+    .map((part, k) => {
+      if (k % 2) return part; // string literal
+      return part.replace(
+        REF,
+        (m, sheet: string | undefined, d1: string, c1: string, d2: string, r1: string, d3: string | undefined, c2: string | undefined, d4: string | undefined, r2: string | undefined) => {
+          const at = (dc: string, col: string, dr: string, row: string) => {
+            const ci = dc ? colNum(col) : colNum(col) + dCol;
+            const ri = dr ? Number(row) - 1 : Number(row) - 1 + dRow;
+            if (ci < 0 || ri < 0) return undefined;
+            return `${dc}${colName(ci)}${dr}${ri + 1}`;
+          };
+          const a = at(d1, c1, d2, r1);
+          const b = c2 !== undefined ? at(d3 ?? '', c2, d4 ?? '', r2 ?? '') : '';
+          if (a === undefined || b === undefined) return '#REF!';
+          return (sheet ?? '') + a + (c2 !== undefined ? ':' + b : '');
+        },
+      );
+    })
+    .join('');
+}
