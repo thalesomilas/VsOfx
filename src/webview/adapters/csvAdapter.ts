@@ -1,5 +1,5 @@
 import Papa from 'papaparse';
-import { MAX_COLS, MAX_ROWS, type ApplyResult, type CellView, type DocModel, type Edit, type LinesEdit, type SheetData } from '../../shared/model';
+import { MAX_COLS, MAX_RAGGED_ROWS, MAX_ROWS, type ApplyResult, type CellView, type DocModel, type Edit, type LinesEdit, type SheetData, type SheetModel } from '../../shared/model';
 import type { FormatAdapter } from './Adapter';
 import { decodeText, encodeText, type TextEncodingInfo } from './textCodec';
 
@@ -38,6 +38,8 @@ export class CsvAdapter implements FormatAdapter {
   private originalRowCount = 0;
   private dirty = false;
   private info!: TextEncodingInfo;
+  /** Rows whose field count differs from the first row's, as found at load. */
+  private ragged: number[] = [];
   delimiter = ',';
 
   async load(bytes: Uint8Array, edits: Edit[]): Promise<DocModel> {
@@ -51,10 +53,20 @@ export class CsvAdapter implements FormatAdapter {
     if (info.finalNewline && rows.length > 0 && rows[rows.length - 1]!.length === 1 && rows[rows.length - 1]![0] === '') rows.pop();
     this.rows = rows;
     this.originalRowCount = rows.length;
+    this.ragged = findRagged(rows);
     this.dirty = false;
     for (const e of edits) this.applyEdit(e);
 
-    return { type: 'sheet', sheets: [this.sheetData()] };
+    const model: SheetModel = { type: 'sheet', sheets: [this.sheetData()], text: this.fileInfo() };
+    return model;
+  }
+
+  /** How the file is stored: delimiter, encoding and line ends (for the status line). */
+  private fileInfo(): NonNullable<SheetModel['text']> {
+    const { info } = this;
+    const encoding = info.utf16 ? (info.utf16 === 'le' ? 'UTF-16 LE' : 'UTF-16 BE') : info.bom ? 'UTF-8 BOM' : 'UTF-8';
+    const eol = info.eol === '\r\n' ? 'CRLF' : info.eol === '\r' ? 'CR' : 'LF';
+    return { delimiter: this.delimiter, encoding, eol };
   }
 
   private sheetData(): SheetData {
@@ -76,6 +88,7 @@ export class CsvAdapter implements FormatAdapter {
       merges: [],
       colWidths: widths,
       truncated: this.rows.length > MAX_ROWS || colCount > MAX_COLS,
+      ragged: this.ragged,
     };
   }
 
@@ -134,6 +147,22 @@ export class CsvAdapter implements FormatAdapter {
     if (this.info.finalNewline) text += '\n';
     return encodeText(text, this.info);
   }
+}
+
+/**
+ * Indexes of the rows whose field count differs from the first row's. Quoted fields are one field
+ * (papaparse). Trailing blank lines are not data and are skipped; the list is capped at MAX_RAGGED_ROWS.
+ */
+export function findRagged(rows: string[][]): number[] {
+  const out: number[] = [];
+  if (rows.length < 2) return out;
+  const width = rows[0]!.length;
+  let end = rows.length;
+  while (end > 1 && rows[end - 1]!.length === 1 && rows[end - 1]![0] === '') end--;
+  for (let r = 1; r < end && out.length < MAX_RAGGED_ROWS; r++) {
+    if (rows[r]!.length !== width) out.push(r);
+  }
+  return out;
 }
 
 function cell(text: string, header: boolean): CellView {

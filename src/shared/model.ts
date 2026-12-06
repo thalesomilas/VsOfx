@@ -283,6 +283,8 @@ export interface SheetData {
   colWidths: (number | null)[];
   /** True if rows/columns beyond the display limit were cut off. */
   truncated: boolean;
+  /** CSV/TSV: 0-based rows whose field count differs from the first row's (computed at load, capped). */
+  ragged?: number[];
 }
 
 export interface SheetModel {
@@ -290,6 +292,8 @@ export interface SheetModel {
   sheets: SheetData[];
   /** Sheets can be added, removed and renamed (not CSV). */
   sheetOps?: boolean;
+  /** CSV/TSV only: how the file is stored (shown in the status line). */
+  text?: { delimiter: string; encoding: string; eol: 'LF' | 'CRLF' | 'CR' };
 }
 
 export interface TextModel {
@@ -342,3 +346,5 @@ export interface ApplyResult {
 /** Display limits for spreadsheets. */
 export const MAX_ROWS = 10_000;
 export const MAX_COLS = 200;
+/** CSV/TSV: most row indexes kept in `SheetData.ragged` (more is shown as "10,000+"). */
+export const MAX_RAGGED_ROWS = 10_000;
