@@ -94,7 +94,7 @@ describe('sheet find & replace', () => {
     expect(s.td(0, 1).textContent).toBe('pear');
     s.replInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); // Enter in the replace input: Replace
     expect(s.edits).toHaveLength(2);
-    expect(s.edits[1]).toEqual({ kind: 'cell', sheet: 0, row: 1, col: 0, value: 'perear'.slice(0, 0) + 'pear', old: 'pineapple' });
+    expect(s.edits[1]).toEqual({ kind: 'cell', sheet: 0, row: 1, col: 0, value: 'pinepear', old: 'pineapple' });
     expect(s.status()).toBe('Replaced 1');
   });
 
@@ -183,5 +183,21 @@ describe('sheet find & replace', () => {
     s.tb.el.querySelector<HTMLButtonElement>('button[title^="Reset zoom"]')!.click();
     expect(grid().style.getPropertyValue('--zoom')).toBe('1');
     expect(drawn()).toBe(48);
+  });
+
+  it('Page Down moves by the rows on screen at the current zoom', () => {
+    const rows = Array.from({ length: 2000 }, (_, i) => [String(i)]);
+    const s = setup(workbook(sheetOf('Long', rows)));
+    const scroller = root.querySelector<HTMLElement>('.grid-scroll')!;
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 440 });
+    const pageDown = () => scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+    const activeRow = () => root.querySelector<HTMLElement>('td.sel')!.dataset['r'];
+    pageDown();
+    expect(activeRow()).toBe('20'); // 440 / 22 rows
+    s.tb.el.querySelector<HTMLButtonElement>('button[title^="Reset zoom"]')!.click();
+    s.tb.el.querySelector<HTMLButtonElement>('button[title^="Zoom in"]')!.click(); // 110 %: 24 px rows
+    scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', ctrlKey: true, bubbles: true }));
+    pageDown();
+    expect(activeRow()).toBe(String(Math.floor(440 / 24))); // 18
   });
 });

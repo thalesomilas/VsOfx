@@ -391,7 +391,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   }
 
   /** Rows per Page Up / Page Down: the rows visible in the scroll area (20 when the area has no size). */
-  const pageRows = () => (scroller.clientHeight ? Math.max(1, Math.floor(scroller.clientHeight / ROW_HEIGHT)) : 20);
+  const pageRows = () => (scroller.clientHeight ? Math.max(1, Math.floor(scroller.clientHeight / rowPx())) : 20);
 
   /**
    * Fill down (Ctrl+D) or right (Ctrl+R): the first row (column) of a multi-row (multi-column) selection is copied
