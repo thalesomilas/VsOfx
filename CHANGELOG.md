@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+- Spreadsheets (xlsx, ods, csv, tsv): Ctrl+Arrow jumps to the edge of the data (Ctrl+Shift+Arrow selects to it), Home / End go to the start / last used cell of the row, Ctrl+Home / Ctrl+End to the first / last cell, Page Up / Page Down move by a screen; Shift extends the selection. Ctrl+Page Up / Down still switch editor tabs.
+- Spreadsheets: fill down (Ctrl+D) and fill right (Ctrl+R) copy the first row or column of the selection (or the cell above / to the left) into the rest; formula references move along, `$` parts stay. One undo step.
+- PDF: pages sidebar (button at the left of the toolbar, off by default): page thumbnails, click to go to a page, deleted and rotated pages shown as such; an Outline tab when the PDF has bookmarks.
+- PDF: Sign: draw your signature and place it on the page like an image (move, resize, undo). The last signature is offered again until the window closes. It is a picture, not a digital signature.
+- Word and Writer: Paper view toggle shows the page as white paper with dark text, whatever the colour theme. A view preference only; the file and printing do not change.
+- Fixed: the integration tests looked for the extension under its old publisher name.
+
 ## 1.4.0 (2026-11-22)
 - Print button for every document. It opens a printable copy in your default browser, which shows the print dialog. PDFs print with their unsaved edits. Spreadsheets print the whole active sheet.
 - Word and Writer: the page is one editing area. Select across paragraphs and type or delete; Backspace/Delete join paragraphs; Enter splits; pasting several lines makes several paragraphs. Each action is one undo step.

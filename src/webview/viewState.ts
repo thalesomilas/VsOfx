@@ -7,6 +7,10 @@ export interface ViewState {
   scroll?: { cls: string; top: number; left: number }[];
   /** Index of the active sheet. */
   sheet?: number;
+  /** PDF: the pages sidebar is open. */
+  pdfSidebar?: boolean;
+  /** Word / Writer: show the page as white paper. */
+  paper?: boolean;
 }
 
 interface StateApi {

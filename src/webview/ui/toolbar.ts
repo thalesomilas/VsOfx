@@ -75,6 +75,9 @@ const ICONS = {
   rowDelete: ['M2 3h12v4H2z', 'M6 11.5h4'],
   colInsert: ['M3 2h4v12H3z', 'M9.5 8h4', 'M11.5 6v4'],
   colDelete: ['M3 2h4v12H3z', 'M9.5 8h4'],
+  sidebar: ['M2 2.5h12v11H2z', 'M6 2.5v11'],
+  signature: ['M2 10.5c2-5.5 3.2-6.5 3.7-5.5s-1.2 5.5 0 5.5 2.3-3 3.3-3 .5 2 1.6 2 1.4-1 2.4-1', 'M2 13.5h12'],
+  paper: ['M3.5 2.5h6l3 3v8h-9z', 'M9.5 2.5v3h3'],
   more: ['M3 8h1', 'M7.5 8h1', 'M12 8h1'],
 } satisfies Record<string, string[]>;
 
