@@ -2,7 +2,7 @@ import type { ApplyResult, CellAlign, CellEdit, CellStyle, CellView, Edit, Lines
 import { MAX_COLS, MAX_LINES_EDIT, MAX_RAGGED_ROWS, MAX_ROWS, validSheetName } from '../../shared/model';
 import { shiftFormula, translateFormula } from '../../shared/refShift';
 import { createFindBar, type FindTarget } from '../ui/findBar';
-import { createToolbar, type Toolbar } from '../ui/toolbar';
+import { addZoom, createToolbar, type Toolbar } from '../ui/toolbar';
 import { reportStatus } from '../viewState';
 import type { EditHandler, View } from './types';
 import { escapeHtml } from '../sanitize';
@@ -50,6 +50,8 @@ const MIN_COLS = 10;
 const MIN_ROWS = 30;
 const DEFAULT_COL_PX = 90;
 const ROWHEAD_PX = 48;
+/** Most cells one "Replace all" may change (a bigger one is refused, as sorting refuses big selections). */
+const MAX_REPLACE_CELLS = 100_000;
 
 export function columnName(index: number): string {
   let n = index + 1;
@@ -87,6 +89,13 @@ export function readableColor(style: CellStyle | undefined): string | undefined 
 interface Pos {
   r: number;
   c: number;
+}
+
+/** `text` with every occurrence of `query` (any case) replaced by `replacement`. */
+export function replaceAllCI(text: string, query: string, replacement: string): string {
+  if (!query) return text;
+  const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  return text.replace(re, () => replacement);
 }
 
 /** Tab-separated text as Excel puts it on the clipboard (quoted fields may hold tabs / line breaks). */
@@ -190,6 +199,12 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   let filterOn = false;
   let freezeOn = false;
   let filters: string[] = [];
+  /** Zoom factor of the grid (1 = 100 %): font, row height and column widths scale with it. */
+  let zoom = 1;
+  /** False until the first render: the saved zoom is applied before the grid exists. */
+  let drawn = false;
+  /** Height of one row on screen (the virtual scrolling works in these pixels). */
+  const rowPx = () => ROW_HEIGHT * zoom;
 
   const sheet = (): SheetData => model.sheets[active]!;
   const nCols = () => Math.min(MAX_COLS, Math.max(sheet().colCount, MIN_COLS));
@@ -201,6 +216,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   // ---- toolbar: find, freeze first row, filter ----
   const finder = createFindBar(tb.extra, sheetFinder());
   tb.button('', 'Find in workbook (Ctrl+F)', () => finder.toggle(), 'search');
+  addZoom(tb, (z) => setZoom(z));
   tb.separator();
   const freezeBtn = tb.toggle('Freeze row', 'Freeze the first row', (on) => {
     freezeOn = on;
@@ -388,7 +404,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   }
 
   /** Rows per Page Up / Page Down: the rows visible in the scroll area (20 when the area has no size). */
-  const pageRows = () => (scroller.clientHeight ? Math.max(1, Math.floor(scroller.clientHeight / ROW_HEIGHT)) : 20);
+  const pageRows = () => (scroller.clientHeight ? Math.max(1, Math.floor(scroller.clientHeight / rowPx())) : 20);
 
   /**
    * Fill down (Ctrl+D) or right (Ctrl+R): the first row (column) of a multi-row (multi-column) selection is copied
@@ -650,6 +666,19 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     }
   };
 
+  /** Zoom from the toolbar: the grid is drawn again at the same scroll position. */
+  function setZoom(z: number) {
+    zoom = z;
+    root.style.setProperty('--zoom', String(z));
+    if (!drawn) return;
+    const top = scroller.scrollTop;
+    const left = scroller.scrollLeft;
+    renderSheet();
+    scroller.scrollTop = top;
+    scroller.scrollLeft = left;
+    renderBody(); // the rows for the restored position (renderSheet drew the top)
+  }
+
   function applyViewOptions() {
     const big = virtual();
     for (const b of [freezeBtn, filterBtn]) {
@@ -657,22 +686,30 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       b.title = big ? 'Not available for sheets with more than 1,000 rows' : b.getAttribute('aria-label') ?? '';
     }
     table.classList.toggle('freeze', freezeOn && !big);
-    table.style.setProperty('--frozen-top', `${filterOn && !big ? 44 : 22}px`);
+    table.style.setProperty('--frozen-top', `${(filterOn && !big ? 44 : 22) * zoom}px`);
   }
 
+  /** Find (and, for editable sheets, replace) over every sheet. A cell matches on its shown text or on what the user would type (a formula's text). */
   function sheetFinder(): FindTarget {
-    let hits: { sheet: number; r: number; c: number }[] = [];
-    return {
-      find(query) {
-        const q = query.toLowerCase();
-        hits = [];
-        model.sheets.forEach((s, si) =>
-          s.rows.forEach((row, r) =>
-            row.forEach((cell, c) => {
-              if (cell && cell.text.toLowerCase().includes(q)) hits.push({ sheet: si, r, c });
-            }),
-          ),
-        );
+    type Hit = { sheet: number; r: number; c: number };
+    let hits: Hit[] = [];
+    let query = '';
+    const scan = (q0: string): Hit[] => {
+      const q = q0.toLowerCase();
+      const out: Hit[] = [];
+      model.sheets.forEach((s, si) =>
+        s.rows.forEach((row, r) =>
+          row.forEach((cell, c) => {
+            if (cell && (cell.text.toLowerCase().includes(q) || (cell.input ?? '').toLowerCase().includes(q))) out.push({ sheet: si, r, c });
+          }),
+        ),
+      );
+      return out;
+    };
+    const target: FindTarget = {
+      find(q) {
+        query = q;
+        hits = scan(q);
         return hits.length;
       },
       reveal(i) {
@@ -688,8 +725,44 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       },
       clear() {
         hits = [];
+        query = '';
       },
     };
+    if (readonly) return target;
+    /** The cell edits that replace `query` in the input of each hit; the cells are updated in place, as the edit will do. */
+    const replaceIn = (list: Hit[], replacement: string): CellEdit[] => {
+      const edits: CellEdit[] = [];
+      for (const { sheet: si, r, c } of list) {
+        const cell = model.sheets[si]?.rows[r]?.[c] ?? null;
+        const old = cell?.input ?? cell?.text ?? '';
+        const value = replaceAllCI(old, query, replacement);
+        if (value === old) continue;
+        edits.push({ kind: 'cell', sheet: si, row: r, col: c, value, old });
+        setCell(r, c, value === '' ? null : { ...(cell ?? { text: '' }), text: value, input: undefined, formula: undefined }, si);
+      }
+      return edits;
+    };
+    target.replace = (index, replacement) => {
+      finishEdit(true);
+      const h = hits[index];
+      if (!h || !query) return hits.length;
+      emitCells(replaceIn([h], replacement));
+      hits = scan(query);
+      return hits.length;
+    };
+    target.replaceAll = (replacement) => {
+      finishEdit(true);
+      if (!query || !hits.length) return 0;
+      if (hits.length > MAX_REPLACE_CELLS) {
+        flash(`Too many cells to replace at once (more than ${MAX_REPLACE_CELLS.toLocaleString()}): narrow the search.`);
+        return 0;
+      }
+      const edits = replaceIn(hits, replacement);
+      if (edits.length) onEdit({ kind: 'batch', edits });
+      hits = scan(query);
+      return edits.length;
+    };
+    return target;
   }
 
   function applyFilter() {
@@ -816,16 +889,16 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     colgroup.replaceChildren();
     thead.replaceChildren();
     const rh = el('col');
-    rh.style.width = `${ROWHEAD_PX}px`;
+    rh.style.width = `${ROWHEAD_PX * zoom}px`;
     colgroup.appendChild(rh);
-    let total = ROWHEAD_PX;
+    let total = ROWHEAD_PX * zoom;
     const headRow = el('tr');
     const corner = Object.assign(el('th', 'corner'), { textContent: '' });
     corner.title = 'Select all';
     headRow.appendChild(corner);
     for (let c = 0; c < cols; c++) {
       const w = s.colWidths[c];
-      const px = w ? Math.round(w * 7 + 10) : DEFAULT_COL_PX;
+      const px = Math.round((w ? w * 7 + 10 : DEFAULT_COL_PX) * zoom);
       total += px;
       const col = el('col');
       col.style.width = `${px}px`;
@@ -869,8 +942,8 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     const rows = nRows();
     if (!virtual()) return [0, rows];
     const h = scroller.clientHeight || 600;
-    const start = Math.max(0, Math.floor(scroller.scrollTop / ROW_HEIGHT) - BUFFER_ROWS);
-    const end = Math.min(rows, Math.ceil((scroller.scrollTop + h) / ROW_HEIGHT) + BUFFER_ROWS);
+    const start = Math.max(0, Math.floor(scroller.scrollTop / rowPx()) - BUFFER_ROWS);
+    const end = Math.min(rows, Math.ceil((scroller.scrollTop + h) / rowPx()) + BUFFER_ROWS);
     return [start, end];
   }
 
@@ -893,12 +966,12 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       }
     }
     const frag = document.createDocumentFragment();
-    if (start > 0) frag.appendChild(spacer(start * ROW_HEIGHT, cols + 1));
+    if (start > 0) frag.appendChild(spacer(start * rowPx(), cols + 1));
     const ragged = new Set(s.ragged ?? []);
     for (let r = start; r < end; r++) {
       const tr = el('tr');
       tr.dataset['r'] = String(r);
-      if (virtual()) tr.style.height = `${ROW_HEIGHT}px`;
+      if (virtual()) tr.style.height = `${rowPx()}px`;
       const rh = Object.assign(el('th', 'rowhead'), { textContent: String(r + 1) });
       rh.dataset['r'] = String(r);
       if (ragged.has(r)) {
@@ -922,7 +995,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       }
       frag.appendChild(tr);
     }
-    if (end < rows) frag.appendChild(spacer((rows - end) * ROW_HEIGHT, cols + 1));
+    if (end < rows) frag.appendChild(spacer((rows - end) * rowPx(), cols + 1));
     tbody.replaceChildren(frag);
     applyFilter();
     markSelection();
@@ -1035,10 +1108,10 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     }
     const focus = extend ? ext : sel;
     if (virtual() && scrollTo) {
-      const top = focus.r * ROW_HEIGHT;
+      const top = focus.r * rowPx();
       const h = scroller.clientHeight || 600;
       if (top < scroller.scrollTop) scroller.scrollTop = top;
-      else if (top + ROW_HEIGHT * 2 > scroller.scrollTop + h) scroller.scrollTop = top - h + ROW_HEIGHT * 3;
+      else if (top + rowPx() * 2 > scroller.scrollTop + h) scroller.scrollTop = top - h + rowPx() * 3;
       renderBody();
     }
     markSelection();
@@ -1151,7 +1224,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
       ev.stopPropagation();
       const c = Number(t.dataset['c']);
       const col = colgroup.children[c + 1] as HTMLTableColElement;
-      resizing = { c, x: ev.clientX, px: parseFloat(col.style.width) || DEFAULT_COL_PX, col };
+      resizing = { c, x: ev.clientX, px: parseFloat(col.style.width) || DEFAULT_COL_PX * zoom, col };
       document.body.classList.add('col-resizing');
       return;
     }
@@ -1209,7 +1282,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     const { c, col } = resizing;
     resizing = undefined;
     document.body.classList.remove('col-resizing');
-    commitWidth(c, pxToChars(parseFloat(col.style.width)));
+    commitWidth(c, pxToChars(parseFloat(col.style.width) / zoom));
   };
   const onHeadDbl = (ev: MouseEvent) => {
     const t = ev.target as HTMLElement;
@@ -1370,6 +1443,9 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
     if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'f') {
       ev.preventDefault();
       finder.open();
+    } else if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 'h' && !readonly) {
+      ev.preventDefault();
+      finder.open(true);
     }
   };
   document.addEventListener('keydown', onFind);
@@ -1393,6 +1469,7 @@ export function renderSheetView(container: HTMLElement, model: SheetModel, reado
   scroller.addEventListener('keydown', onKeyDown);
   scroller.addEventListener('scroll', onScroll);
 
+  drawn = true;
   renderTabs();
   renderSheet();
   markSelection();
