@@ -1,7 +1,7 @@
 // Builds the bundles (see doc/arch42.md §7):
 //   dist/host.js    extension host (node, cjs, own code only)
 //   dist/worker-<family>.raw.js  Web Worker with the adapters and libraries of one family (sheet: xlsx, ods,
-//                   csv; doc: docx, odt, pptx, odp; pdf: pdf-lib). Intermediate, not shipped.
+//                   csv; doc: docx, odt, pptx, odp; pdf: pdf-lib; djvu: djvu-rs with its WebAssembly bytes). Intermediate, not shipped.
 //   dist/worker-sheet.js, worker-doc.js  the worker source as a JS string literal in a classic script that
 //                   sets globalThis.vsofxWorkers[family]; loaded by webview.js when such a file is opened
 //   dist/webview.js webview UI (small: no libraries)
@@ -107,7 +107,15 @@ const configs = {
 };
 for (const f of FAMILIES) {
   // the worker itself (not shipped) ...
-  configs[`worker-${f}`] = { ...browserCommon, entryPoints: [`src/webview/workers/${f}.ts`], outfile: `dist/worker-${f}.raw.js` };
+  configs[`worker-${f}`] = {
+    ...browserCommon,
+    entryPoints: [`src/webview/workers/${f}.ts`],
+    outfile: `dist/worker-${f}.raw.js`,
+    // DjVu: the WebAssembly binary (scalar build of djvu-rs, no SIMD) travels inside the script as bytes, since the
+    // CSP forbids any fetch. The glue's default `new URL('djvu_rs_bg.wasm', import.meta.url)` is never reached
+    // because the adapter always passes the bytes; import.meta.url is pinned so the bundle has no such reference.
+    ...(f === 'djvu' ? { loader: { '.wasm': 'binary' }, alias: { ...browserCommon.alias, 'djvu-rs-wasm': './node_modules/djvu-rs/scalar/djvu_rs_bg.wasm' }, define: { ...browserCommon.define, 'import.meta.url': '"about:blank"' } } : {}),
+  };
   // ... and the script that hands its source over on globalThis (shipped, loaded on demand). The PDF
   // worker source travels inside dist/pdf.js instead.
   if (f !== 'pdf') {
@@ -172,7 +180,7 @@ async function run() {
     const result = await esbuild.build(configs[name]);
     await writeMeta(name, result);
   }
-  for (const f of ['host.js', 'worker-sheet.js', 'worker-doc.js', 'pdf.js', 'webview.js']) {
+  for (const f of ['host.js', 'worker-sheet.js', 'worker-doc.js', 'worker-djvu.js', 'pdf.js', 'webview.js']) {
     const { size } = await stat(path.join(root, 'dist', f));
     console.log(`${f}: ${(size / 1024).toFixed(0)} KiB`);
   }

@@ -14,10 +14,12 @@ export interface WebviewHtmlOptions {
 }
 
 /** Content-Security-Policy for the editor webview (doc/arch42.md §8.1). No network, no eval. */
-export function buildCsp(cspSource: string, nonce: string): string {
+export function buildCsp(cspSource: string, nonce: string, opts: { wasm?: boolean } = {}): string {
   return [
     `default-src 'none'`,
-    `script-src 'nonce-${nonce}'`,
+    // DjVu only: compiling the embedded WebAssembly decoder needs 'wasm-unsafe-eval' (blob workers inherit this
+    // policy). It allows WebAssembly compilation, not eval() or new Function().
+    `script-src 'nonce-${nonce}'${opts.wasm ? ` 'wasm-unsafe-eval'` : ''}`,
     `style-src ${cspSource} 'unsafe-inline'`,
     `img-src data: blob:`,
     `font-src ${cspSource}`,
@@ -42,7 +44,7 @@ export function buildWebviewHtml(o: WebviewHtmlOptions): string {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${buildCsp(o.cspSource, o.nonce)}">
+<meta http-equiv="Content-Security-Policy" content="${buildCsp(o.cspSource, o.nonce, { wasm: o.format === 'djvu' })}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${o.styleUri}">
 <title>VsOfx</title>

@@ -92,6 +92,18 @@ describe('webview HTML (security)', () => {
     expect(csp).toContain("default-src 'none'");
   });
 
+  it('allows WebAssembly compilation only for DjVu webviews, never eval', () => {
+    const base = { cspSource: 'vscode-resource:', scriptUri: 'vscode-resource:/webview.js', styleUri: 'vscode-resource:/webview.css', nonce: 'abc' };
+    const wasmCsp = buildCsp('vscode-resource:', 'abc', { wasm: true });
+    expect(wasmCsp).toContain("script-src 'nonce-abc' 'wasm-unsafe-eval';");
+    expect(wasmCsp).not.toContain("'unsafe-eval'");
+    expect(wasmCsp.replace(" 'wasm-unsafe-eval'", '')).toBe(csp);
+    expect(buildWebviewHtml({ ...base, format: 'djvu' })).toContain(`content="${wasmCsp}"`);
+    for (const f of ['pdf', 'docx', 'xlsx', 'odt', undefined]) {
+      expect(buildWebviewHtml({ ...base, format: f })).toContain(`content="${csp}"`);
+    }
+  });
+
   it('embeds the policy and loads only nonce-tagged scripts', () => {
     const html = buildWebviewHtml({ cspSource: 'vscode-resource:', scriptUri: 'vscode-resource:/webview.js', styleUri: 'vscode-resource:/webview.css', nonce: 'abc' });
     expect(html).toContain(`content="${csp}"`);

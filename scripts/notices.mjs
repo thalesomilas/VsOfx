@@ -18,6 +18,11 @@ const REVIEWED = {
   'pako@1.0.11': '(MIT AND Zlib): both permissive',
 };
 
+// Licence headings accepted in the notices of the Rust crates statically linked into djvu-rs's WebAssembly binary
+// (node_modules/djvu-rs/THIRD_PARTY_NOTICES, one section per licence, each starting with a heading line after a
+// row of dashes). All permissive.
+const ALLOWED_CRATE_LICENSES = new Set(['MIT License', 'Apache License 2.0', 'Apache-2.0', 'Zlib License', 'BSD 2-Clause License', 'BSD 3-Clause License', 'Unicode License v3']);
+
 const packages = await new Promise((resolve, reject) =>
   checker.init({ start: root, production: true, excludePrivatePackages: true }, (err, json) => (err ? reject(err) : resolve(json))),
 );
@@ -44,6 +49,17 @@ for (const [id, info] of Object.entries(packages).sort(([a], [b]) => a.localeCom
   }
   out += `\n---\n\n## ${id}\n\nLicense: ${license}\n${info.repository ? `Source: ${info.repository}\n` : ''}\n`;
   if (text && !/readme/i.test(path.basename(info.licenseFile))) out += '```\n' + text + '\n```\n';
+}
+const crateNotices = path.join(root, 'node_modules', 'djvu-rs', 'THIRD_PARTY_NOTICES');
+if (Object.keys(packages).some((id) => id.startsWith('djvu-rs@'))) {
+  const text = (await readFile(crateNotices, 'utf8')).replace(/\r\n/g, '\n').trim();
+  const headings = text
+    .split(/^-{40,}$/m)
+    .slice(1)
+    .map((sec) => sec.trim().split('\n')[0]?.trim() ?? '');
+  for (const h of headings) if (!ALLOWED_CRATE_LICENSES.has(h)) bad.push(`djvu-rs statically linked crates: licence "${h}"`);
+  if (!headings.length) bad.push('djvu-rs THIRD_PARTY_NOTICES: no licence sections found');
+  out += '\n---\n\n## Rust crates statically linked into the djvu-rs WebAssembly binary\n\nLicences of the crates compiled into djvu_rs_bg.wasm, as shipped in djvu-rs/THIRD_PARTY_NOTICES.\n\n```\n' + text + '\n```\n';
 }
 out += '\n---\n\n## Microsoft vscode-extension-samples (custom-editor-sample)\n\nLicense: MIT. The structure of the custom editor provider follows this sample. Copyright (c) Microsoft Corporation.\n';
 
