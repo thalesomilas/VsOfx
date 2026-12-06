@@ -15,7 +15,7 @@ import { workerFamily, type WorkerFamily } from '../src/webview/family.ts';
 
 const dist = path.join(__dirname, '..', 'dist');
 const bundleOf = (family: WorkerFamily) => path.join(dist, `worker-${family}.raw.js`);
-const built = (['sheet', 'doc', 'pdf'] as const).every((f) => fs.existsSync(bundleOf(f)));
+const built = (['sheet', 'doc', 'pdf', 'djvu'] as const).every((f) => fs.existsSync(bundleOf(f)));
 
 interface Reply {
   id: number;
@@ -92,7 +92,7 @@ function startWorker(family: WorkerFamily) {
 
 describe.skipIf(!built)('format workers in a browser-like sandbox', () => {
   it('run without Node globals', () => {
-    for (const f of ['sheet', 'doc', 'pdf'] as const) {
+    for (const f of ['sheet', 'doc', 'pdf', 'djvu'] as const) {
       expect(startWorker(f).globals()).toBe('undefined,undefined,undefined,undefined,undefined');
     }
   });
@@ -153,6 +153,23 @@ describe.skipIf(!built)('format workers in a browser-like sandbox', () => {
     expect((t.result as { model: { html: string } }).model.html).toContain('Report title');
     const s = await startWorker('sheet').load('ods', makeOds());
     expect((s.result as { model: { sheets: unknown[] } }).model.sheets).toHaveLength(2);
+    expect(w.networkAttempts).toEqual([]);
+  });
+
+  it('djvu: the embedded WebAssembly decoder loads, draws a page and never touches the network', async () => {
+    const w = startWorker('djvu');
+    const bytes = new Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', 'book-text.djvu')));
+    const loaded = await w.load('djvu', bytes);
+    expect(loaded.ok, loaded.message).toBe(true);
+    const res = loaded.result as { model: { type: string; pages: { width: number; text?: string }[] }; readonly: boolean };
+    expect(res.model.type).toBe('pages');
+    expect(res.model.pages).toHaveLength(2);
+    expect(res.readonly).toBe(true);
+    const drawn = await w.request({ op: 'render', page: 0, dpi: 100 });
+    expect(drawn.ok, drawn.message).toBe(true);
+    expect((drawn.result as { width: number }).width).toBe(400);
+    const bad = await w.load('djvu', new TextEncoder().encode('not a djvu file at all'));
+    expect(bad.message).toMatch(/not a valid DjVu/);
     expect(w.networkAttempts).toEqual([]);
   });
 

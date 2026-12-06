@@ -487,6 +487,36 @@ Same rules as 9.4: each agent works only in its own files, runs only its own tes
 - F2: a Sign button opens a small pad (draw with mouse, pen or touch; Clear, Cancel, Place); Place goes into the existing "place an image" flow; undo removes it; the tooltip says "not a digital signature".
 - W1: a toggle on Word and Writer shows the page as white paper (dark text, the document's page width, shadow) on a neutral background in any theme; the state is per file and survives reload; printing and saving are unchanged; off by default.
 
+### 10.4 Wave 2 (started 2026-12-06, alongside Phase 11: two Haiku agents)
+
+| Agent | Tasks |
+|---|---|
+| Haiku | K5 and X3 for CSV/TSV: delimiter, encoding and line ends in the status line; rows with a different field count marked in the row header (tooltip with both counts, capped at 10,000 rows); the first row's text in the column header tooltips |
+| Haiku | K3 (Find & Replace in sheets: Ctrl+H, Replace / Replace all, one batch, refused over 100,000 cells) and K6 (sheet zoom, per file) |
+
+**Result (2026-12-06):** K3, K5 (without the sticky header row) and K6 are implemented; X3 is covered for CSV through VS Code's status bar (limit raised from 40 to 80 characters). Integrator changes: ragged-row marks are recomputed from the current rows, so they follow inserted and deleted rows and disappear when an edit fills the missing field. Known limits: Replace changes every occurrence inside the current cell; matches are not refreshed after manual edits until the query is typed again; Ctrl+H does nothing while a cell is being edited.
+
+## Phase 11 – E-books: EPUB and DjVu (2026-12-06)
+
+Goal: read `.epub` and `.djvu` / `.djv` files in VS Code with the same calm, read-only reader as slides, no network, no new settings.
+
+### 11.1 Research summary
+- **EPUB** is a zip of XHTML chapters, a package document (OPF: manifest, spine, metadata) and a table of contents (EPUB 3 `nav` or EPUB 2 NCX). Everything needed is already in the doc worker: fflate, xmldom and the allowlist sanitizer. No new dependency.
+- **DjVu** is a compressed raster format (IFF, JB2 masks, IW44 wavelets, BZZ text layer). The only browser library of note, DjVu.js, is GPL v2 and cannot be used. `djvu-rs` 0.46 (MIT, Rust compiled to WebAssembly) decodes pages and the text layer; about 224 KB gzip. Compiling WebAssembly needs the CSP source `'wasm-unsafe-eval'` (not `'unsafe-eval'`); it is added only for DjVu webviews.
+
+### 11.2 Design
+- EPUB → `BookModel` (title, author, sanitized chapter HTML, table of contents) in the doc worker. Images become `data:` URIs (4 MB each, 40 MB per book); ids get a per-chapter prefix; links inside the book become `data-target` and scroll to the place; external links stay inert. DRM-encrypted books (any `encryption.xml` algorithm other than font obfuscation) are refused with a message. The book view: continuous chapters, Contents sidebar (per file), Find, zoom, Paper view.
+- DjVu → `PagesModel` (page sizes, dpi, text) in a new `djvu` worker family; pages are drawn on demand through the new `render` worker op (RGBA transferred) and shown in a virtual page list.
+
+### 11.3 Agents
+| Agent | Tasks |
+|---|---|
+| Opus (integrator) | Scaffold: types, worker family, `render` op, view stubs; review, merge, docs, release checks |
+| Sonnet | EPUB adapter, book view, `book.css`, tests |
+| Sonnet | DjVu adapter, wasm embedding, CSP option, pages view, notices for the crate licences, fixtures, tests |
+
+**Result (2026-12-06):** EPUB and DjVu are implemented. `npm run check` is green (422 tests in 31 files), `npm run test:integration` passes 10 tests in VS Code, including a new one that opens a DjVu and an EPUB and fails when the CSP exception is removed. The `.vsix` is 1.67 MB (+305 KB, almost all the DjVu worker). Integrator changes: `worker-djvu.js` was missing from `.vscodeignore` (the package would have shipped without the DjVu worker); a new packaging test checks the allowlist against the worker families; Print of a DjVu draws every page at 150 dpi (at most 500 pages) instead of only the pages near the viewport. Known limits: indirect (multi-file) DjVu is refused with a message; DjVu Find jumps to the page but has no highlight boxes; EPUB styles and fonts of the book are not used (the reader's own typography); fixed-layout EPUBs read as flowing text.
+
 ## Milestones
 
 | Version | Content |

@@ -1,7 +1,7 @@
 {
   "name": "vsofx",
   "displayName": "VsOfx",
-  "description": "View and edit Office documents (.docx .xlsx .pptx .odt .ods .odp .odg), CSV tables and PDF forms in VS Code. Sandboxed, no network.",
+  "description": "View and edit Office documents (.docx .xlsx .pptx .odt .ods .odp .odg), CSV tables and PDF forms in VS Code; read e-books (.epub .djvu). Sandboxed, no network.",
   "version": "1.4.0",
   "publisher": "ThalesoMilas",
   "license": "MIT",
@@ -41,6 +41,9 @@
     "pdf",
     "pdf-form",
     "csv",
+    "epub",
+    "djvu",
+    "ebook",
     "viewer",
     "editor"
   ],
@@ -87,6 +90,15 @@
           },
           {
             "filenamePattern": "*.tsv"
+          },
+          {
+            "filenamePattern": "*.epub"
+          },
+          {
+            "filenamePattern": "*.djvu"
+          },
+          {
+            "filenamePattern": "*.djv"
           }
         ]
       }
@@ -137,6 +149,7 @@
   "dependencies": {
     "@cantoo/pdf-lib": "2.11.1",
     "@xmldom/xmldom": "0.8.15",
+    "djvu-rs": "0.46.0",
     "exceljs": "4.4.0",
     "fflate": "0.8.3",
     "mammoth": "1.13.0",

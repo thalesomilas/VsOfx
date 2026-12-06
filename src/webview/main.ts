@@ -6,10 +6,12 @@ import { skeletonHtml, skeletonKind } from '../shared/skeleton';
 import { workerFamily, type WorkerFamily } from './family';
 import type { HostMessage, WebviewMessage } from '../shared/messages';
 import { SAFE_HREF } from '../shared/richtext';
-import type { ApplyResult, DocModel, Edit } from '../shared/model';
+import type { ApplyResult, DocModel, Edit, RenderedPage } from '../shared/model';
 import type { LoadResult, WorkerRequest, WorkerResponse } from './protocol';
 import { createToolbar } from './ui/toolbar';
 import type { PdfChunk } from './pdfChunk';
+import { renderBookView } from './views/bookView';
+import { renderPagesView } from './views/pagesView';
 import { renderSheetView } from './views/sheetView';
 import { renderSlidesView } from './views/slidesView';
 import { renderTextView } from './views/textView';
@@ -283,6 +285,12 @@ function render(model: DocModel, readonly: boolean): void {
     case 'slides':
       view = renderSlidesView(content, model, tb);
       break;
+    case 'book':
+      view = renderBookView(content, model, tb);
+      break;
+    case 'pages':
+      view = renderPagesView(content, model, tb, (page, dpi) => rpc<RenderedPage>({ op: 'render', page, dpi }));
+      break;
     case 'pdf': {
       pdfWorker?.terminate();
       const chunk = (globalThis as { vsofxPdf?: PdfChunk }).vsofxPdf;
@@ -306,7 +314,7 @@ async function printDoc(type: DocModel['type'], content: HTMLElement): Promise<v
       post({ type: 'print', pdf }, [pdf.buffer]);
       return;
     }
-    post({ type: 'print', html: view?.printHtml?.() ?? printableHtml(content) });
+    post({ type: 'print', html: (await view?.printHtml?.()) ?? printableHtml(content) });
   } catch (err) {
     post({ type: 'error', message: `Printing failed: ${message(err)}` });
   }
