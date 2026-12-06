@@ -7,19 +7,30 @@ export interface FindTarget {
   /** Shows match `index` (0-based). */
   reveal(index: number): void;
   clear(): void;
+  /**
+   * Replaces the text of match `index` with `replacement` (the query of the last find) and returns the new match count.
+   * Optional: a target without replace gets no replace row.
+   */
+  replace?(index: number, replacement: string): number;
+  /** Replaces the text of every match; returns how many matches changed. Optional, given together with `replace`. */
+  replaceAll?(replacement: string): number;
 }
 
 export interface FindBar {
-  open(): void;
+  /** Opens the bar; `withReplace` also opens the replace row (only for targets that can replace). */
+  open(withReplace?: boolean): void;
   close(): void;
   toggle(): void;
   isOpen(): boolean;
 }
 
 export function createFindBar(slot: HTMLElement, target: FindTarget): FindBar {
+  const canReplace = !!target.replace && !!target.replaceAll;
   const bar = document.createElement('div');
   bar.className = 'findbar';
   bar.hidden = true;
+  const row = document.createElement('div');
+  row.className = 'findbar-row';
   const input = document.createElement('input');
   input.type = 'text';
   input.placeholder = 'Find';
@@ -40,9 +51,10 @@ export function createFindBar(slot: HTMLElement, target: FindTarget): FindBar {
   };
   let count = 0;
   let current = -1;
+  let replaceOpen = false;
 
-  const show = () => {
-    status.textContent = input.value ? (count ? `${current + 1} of ${count}` : 'No results') : '';
+  const show = (note?: string) => {
+    status.textContent = note ?? (input.value ? (count ? `${current + 1} of ${count}` : 'No results') : '');
     if (count && current >= 0) target.reveal(current);
   };
   const run = () => {
@@ -69,29 +81,96 @@ export function createFindBar(slot: HTMLElement, target: FindTarget): FindBar {
     current = -1;
   };
 
-  input.addEventListener('input', run);
-  input.addEventListener('keydown', (ev) => {
+  // ---- replace row (only for targets with replace) ----
+  const replRow = document.createElement('div');
+  replRow.className = 'findbar-row findbar-replace';
+  replRow.hidden = true;
+  const replInput = document.createElement('input');
+  replInput.type = 'text';
+  replInput.placeholder = 'Replace';
+  replInput.setAttribute('aria-label', 'Replace');
+  replInput.spellcheck = false;
+  const textBtn = (label: string, title: string, fn: () => void) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tb-btn';
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', fn);
+    return b;
+  };
+  /** Replaces the current match; the next match becomes current (the same index when the match is gone). */
+  const replaceOne = () => {
+    if (!target.replace || !input.value || current < 0) return;
+    const before = count;
+    const at = current;
+    const n = target.replace(at, replInput.value);
+    count = n;
+    current = n ? (n === before ? (at + 1) % n : at % n) : -1;
+    show('Replaced 1');
+  };
+  const replaceEverything = () => {
+    if (!target.replaceAll || !input.value) return;
+    const changed = target.replaceAll(replInput.value);
+    count = target.find(input.value);
+    current = count ? 0 : -1;
+    show(changed ? `Replaced ${changed}` : 'Nothing replaced');
+  };
+  replRow.append(
+    replInput,
+    textBtn('Replace', 'Replace the current match (Enter)', replaceOne),
+    textBtn('Replace all', 'Replace all matches (Ctrl+Alt+Enter)', replaceEverything),
+  );
+  const setReplaceOpen = (on: boolean) => {
+    if (!canReplace) return;
+    replaceOpen = on;
+    replRow.hidden = !on;
+    toggleBtn.setAttribute('aria-expanded', String(on));
+    toggleBtn.title = on ? 'Hide replace' : 'Show replace (Ctrl+H)';
+    toggleBtn.setAttribute('aria-label', toggleBtn.title);
+  };
+  const toggleBtn = mk('chevronRight', 'Show replace (Ctrl+H)', () => setReplaceOpen(!replaceOpen));
+  toggleBtn.classList.add('findbar-toggle');
+  toggleBtn.setAttribute('aria-expanded', 'false');
+
+  const onKey = (fromReplace: boolean) => (ev: KeyboardEvent) => {
     ev.stopPropagation();
-    if (ev.key === 'Enter') {
+    const mod = (ev.ctrlKey || ev.metaKey) && !ev.altKey;
+    if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey) && ev.altKey && replaceOpen) {
       ev.preventDefault();
-      step(ev.shiftKey ? -1 : 1);
+      replaceEverything();
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (fromReplace) replaceOne();
+      else step(ev.shiftKey ? -1 : 1);
     } else if (ev.key === 'Escape') {
       ev.preventDefault();
       close();
+    } else if (mod && ev.key.toLowerCase() === 'h' && canReplace) {
+      ev.preventDefault();
+      setReplaceOpen(true);
     }
-  });
-  bar.append(
+  };
+
+  input.addEventListener('input', run);
+  input.addEventListener('keydown', onKey(false));
+  replInput.addEventListener('keydown', onKey(true));
+  if (canReplace) row.appendChild(toggleBtn);
+  row.append(
     input,
     status,
     mk('arrowUp', 'Previous match (Shift+Enter)', () => step(-1)),
     mk('arrowDown', 'Next match (Enter)', () => step(1)),
     mk('close', 'Close (Escape)', close),
   );
+  bar.appendChild(row);
+  if (canReplace) bar.appendChild(replRow);
   slot.appendChild(bar);
 
   return {
-    open() {
+    open(withReplace = false) {
       bar.hidden = false;
+      if (withReplace) setReplaceOpen(true);
       input.focus();
       input.select();
       if (input.value) run();

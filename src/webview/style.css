@@ -212,15 +212,16 @@ table.grid {
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
-  font-size: 13px;
+  font-size: calc(13px * var(--zoom, 1));
 }
 table.grid th,
 table.grid td {
   border-right: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.35));
   border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.35));
-  padding: 0 4px;
-  height: 21px;
-  line-height: 21px;
+  padding: 0 calc(4px * var(--zoom, 1));
+  /* row = 22px at 100 % including the 1px border; the virtual scrolling uses the same */
+  height: calc(22px * var(--zoom, 1) - 1px);
+  line-height: calc(21px * var(--zoom, 1));
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -587,7 +588,7 @@ table.grid td.editing {
   top: calc(100% + 4px);
   right: 16px;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 2px;
   padding: 4px 6px;
   color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
@@ -599,6 +600,24 @@ table.grid td.editing {
 }
 .findbar[hidden] {
   display: none;
+}
+.findbar-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* the replace row lines up with the find input, behind the chevron */
+.findbar-replace {
+  margin-left: 28px;
+}
+.findbar-replace[hidden] {
+  display: none;
+}
+.findbar .findbar-toggle svg {
+  transition: transform 80ms ease;
+}
+.findbar .findbar-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
 }
 .findbar input {
   width: 18em;
@@ -654,12 +673,12 @@ table.grid td.editing {
 }
 table.grid th.filter {
   padding: 0;
-  top: 22px;
+  top: calc(22px * var(--zoom, 1));
 }
 table.grid th.filter input {
   box-sizing: border-box;
   width: 100%;
-  height: 21px;
+  height: calc(21px * var(--zoom, 1));
   padding: 0 4px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
@@ -668,7 +687,7 @@ table.grid th.filter input {
 }
 table.grid th.filters.corner,
 table.grid tr.filters th.corner {
-  top: 22px;
+  top: calc(22px * var(--zoom, 1));
 }
 table.grid.freeze tbody tr[data-r='0'] td,
 table.grid.freeze tbody tr[data-r='0'] th {
