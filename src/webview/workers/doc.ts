@@ -1,7 +1,8 @@
-// Worker of the document and presentation family: docx (mammoth), odt, pptx, odp/odg.
+// Worker of the document and presentation family: docx (mammoth), odt, pptx, odp/odg, epub.
 import type { Format } from '../../shared/model';
 import type { FormatAdapter } from '../adapters/Adapter';
 import { DocxAdapter } from '../adapters/docxAdapter';
+import { EpubAdapter } from '../adapters/epubAdapter';
 import { OdpAdapter } from '../adapters/odpAdapter';
 import { OdtAdapter } from '../adapters/odtAdapter';
 import { PptxAdapter } from '../adapters/pptxAdapter';
@@ -19,6 +20,8 @@ runWorker((format: Format): FormatAdapter => {
       return new OdpAdapter('presentation');
     case 'odg':
       return new OdpAdapter('drawing');
+    case 'epub':
+      return new EpubAdapter();
     default:
       throw new Error(`The document worker cannot open ${format} files.`);
   }

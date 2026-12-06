@@ -16,6 +16,7 @@ import {
 } from '../../shared/pdf';
 import { createFindBar, domFinder } from '../ui/findBar';
 import { addZoom, icon, type IconName, type Toolbar } from '../ui/toolbar';
+import { patchViewState, viewState } from '../viewState';
 import type { EditHandler, View } from './types';
 
 /** Inserted images larger than this (longest side, pixels / file bytes) are reduced. */
@@ -51,6 +52,92 @@ interface PageRec {
   textDone: boolean;
   task?: { cancel(): void };
 }
+
+// ---- signature pad helpers (pure, exported for tests) ----
+export interface InkPoint {
+  x: number;
+  y: number;
+}
+export interface InkBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/** Size (CSS pixels) of the signature pad, the pen width and the free margin kept around the ink. */
+export const PAD_W = 400;
+export const PAD_H = 150;
+const PEN = 2.5;
+const INK = '#14213d';
+/** A signature is placed this many PDF points per pad pixel (so a 250 px wide signature is about 150 pt wide). */
+const SIGN_PT_PER_PX = 0.6;
+
+/** Pointer position to pad coordinates, whatever size the pad is displayed at (a zero-size box counts as scale 1). */
+export function padPoint(
+  ev: { clientX: number; clientY: number },
+  rect: { left: number; top: number; width: number; height: number },
+  w = PAD_W,
+  h = PAD_H,
+): InkPoint {
+  const kx = rect.width > 0 ? w / rect.width : 1;
+  const ky = rect.height > 0 ? h / rect.height : 1;
+  return { x: (ev.clientX - rect.left) * kx, y: (ev.clientY - rect.top) * ky };
+}
+
+/** The drawn area plus pen radius and margin, rounded outward and kept inside the pad; null when nothing is drawn. */
+export function inkBounds(strokes: InkPoint[][], margin = 6, w = PAD_W, h = PAD_H, pen = PEN): InkBox | null {
+  let x1 = Infinity;
+  let y1 = Infinity;
+  let x2 = -Infinity;
+  let y2 = -Infinity;
+  for (const s of strokes)
+    for (const p of s) {
+      x1 = Math.min(x1, p.x);
+      y1 = Math.min(y1, p.y);
+      x2 = Math.max(x2, p.x);
+      y2 = Math.max(y2, p.y);
+    }
+  if (!Number.isFinite(x1)) return null;
+  const pad = pen / 2 + margin;
+  const left = Math.max(0, Math.floor(x1 - pad));
+  const top = Math.max(0, Math.floor(y1 - pad));
+  const right = Math.min(w, Math.ceil(x2 + pad));
+  const bottom = Math.min(h, Math.ceil(y2 + pad));
+  if (right <= left || bottom <= top) return null;
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Smooth strokes: quadratic curves through the midpoints of the sampled points. */
+function drawStrokes(ctx: CanvasRenderingContext2D, strokes: InkPoint[][]): void {
+  ctx.lineWidth = PEN;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = INK;
+  for (const s of strokes) {
+    const first = s[0];
+    if (!first) continue;
+    if (s.length === 1) {
+      ctx.beginPath();
+      ctx.arc(first.x, first.y, PEN / 2, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < s.length - 1; i++) {
+      const a = s[i]!;
+      const b = s[i + 1]!;
+      ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+    const last = s[s.length - 1]!;
+    ctx.lineTo(last.x, last.y);
+    ctx.stroke();
+  }
+}
+
+/** The last signature of this session (kept in memory only, shared by PDFs opened in this webview). */
+let lastSignature: { blob: Blob; density: number } | undefined;
 
 type Placing = 'text' | 'checkbox' | 'dropdown' | 'freetext' | null;
 
@@ -105,6 +192,14 @@ export function renderPdfView(
   let placeButtons: HTMLButtonElement[] = [];
   let selected: string | null = null;
   let currentPage = 0;
+  let signBtn!: HTMLButtonElement;
+  let signClose: ((refocus: boolean) => void) | undefined;
+  const onSignKey = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape' && signClose) {
+      ev.preventDefault();
+      signClose(true);
+    }
+  };
   let textGen = 0;
   let nextId = 1;
   for (const k of [...state.added.keys(), ...state.texts.keys(), ...state.images.keys()]) nextId = Math.max(nextId, (Number(k.slice(1)) || 0) + 1);
@@ -120,7 +215,14 @@ export function renderPdfView(
   status.className = 'loading';
   status.textContent = 'Loading PDF…';
   scroller.append(pagesEl);
-  container.append(panel, scroller, status);
+  const body = document.createElement('div');
+  body.className = 'pdf-body';
+  const side = document.createElement('aside');
+  side.className = 'pdf-side';
+  side.setAttribute('aria-label', 'Pages sidebar');
+  side.hidden = true;
+  body.append(side, scroller);
+  container.append(panel, body, status);
 
   const emit = (op: PdfOp) => onEdit({ kind: 'pdf', op });
   const scale = () => baseScale * zoom;
@@ -128,6 +230,7 @@ export function renderPdfView(
   const rectOf = (id: string, fallback: Rect): Rect => state.rects.get(id) ?? fallback;
 
   // ---- toolbar ----
+  const sidebarBtn = tb.toggle('', 'Pages sidebar', (on) => setSidebar(on), 'sidebar');
   const finder = createFindBar(tb.extra, domFinder(pagesEl));
   tb.button('', 'Find in document (Ctrl+F)', () => finder.toggle(), 'search');
   tb.separator();
@@ -196,6 +299,7 @@ export function renderPdfView(
     });
     const imgBtn = tb.button('Image', 'Insert a PNG or JPEG image on the current page (you can also paste one)', () => picker.click(), 'image');
     addGroup.appendChild(imgBtn);
+    addGroup.appendChild(createSignPad());
     tb.spacer();
     tb.button('', 'Rotate current page 90°', () => {
       const old = state.rotations.get(currentPage) ?? 0;
@@ -274,6 +378,8 @@ export function renderPdfView(
         observer?.observe(rec.wrap);
       }
       status.remove();
+      buildThumbs();
+      void buildOutline();
       updateInfo();
       void buildAllText();
     } catch (err) {
@@ -457,7 +563,10 @@ export function renderPdfView(
 
   function goTo(i: number): void {
     const r = recs[Math.max(0, Math.min(recs.length - 1, i))];
-    r?.wrap.scrollIntoView?.({ block: 'start' });
+    if (!r) return;
+    currentPage = r.index;
+    r.wrap.scrollIntoView?.({ block: 'start' });
+    updateInfo();
   }
 
   function updateInfo(): void {
@@ -467,6 +576,7 @@ export function renderPdfView(
     pageTotal.textContent = `/ ${total || '–'}`;
     prev.disabled = currentPage <= 0;
     next.disabled = currentPage >= total - 1;
+    markCurrentThumb();
     info.textContent = placing
       ? 'Click on the page to place it · Esc to cancel'
       : designMode
@@ -493,6 +603,351 @@ export function renderPdfView(
     });
   });
 
+  // ---- pages sidebar: thumbnails (drawn lazily) and bookmarks ----
+  interface Thumb {
+    btn: HTMLButtonElement;
+    canvas: HTMLCanvasElement;
+    label: HTMLElement;
+    rendered: boolean;
+    visible: boolean;
+    task?: { cancel(): void };
+  }
+  const THUMB_W = 120;
+  const thumbs: Thumb[] = [];
+  const tabs = document.createElement('div');
+  tabs.className = 'pdf-side-tabs';
+  tabs.setAttribute('role', 'tablist');
+  tabs.hidden = true;
+  const thumbList = document.createElement('div');
+  thumbList.className = 'pdf-thumbs';
+  const outlineEl = document.createElement('div');
+  outlineEl.className = 'pdf-outline';
+  outlineEl.hidden = true;
+  side.append(tabs, thumbList, outlineEl);
+  let markedThumb = -1;
+
+  const thumbObserver =
+    typeof IntersectionObserver === 'undefined'
+      ? undefined
+      : new IntersectionObserver(
+          (entries) => {
+            for (const e of entries) {
+              const i = Number((e.target as HTMLElement).dataset['page']);
+              const t = thumbs[i];
+              if (!t) continue;
+              t.visible = e.isIntersecting;
+              if (e.isIntersecting) void renderThumb(i);
+              else releaseThumb(t);
+            }
+          },
+          { root: thumbList, rootMargin: '300px 0px' },
+        );
+
+  function setSidebar(on: boolean): void {
+    side.hidden = !on;
+    sidebarBtn.setAttribute(sidebarBtn.hasAttribute('aria-checked') ? 'aria-checked' : 'aria-pressed', String(on));
+    patchViewState({ pdfSidebar: on });
+    if (on) markCurrentThumb(true);
+  }
+  if (viewState().pdfSidebar === true) {
+    side.hidden = false;
+    sidebarBtn.setAttribute('aria-pressed', 'true');
+  }
+  side.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') {
+      setSidebar(false);
+      sidebarBtn.focus();
+    } else if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && ev.target instanceof HTMLButtonElement && ev.target.classList.contains('pdf-thumb')) {
+      const sib = ev.key === 'ArrowDown' ? ev.target.nextElementSibling : ev.target.previousElementSibling;
+      if (sib instanceof HTMLElement) {
+        ev.preventDefault();
+        sib.focus();
+      }
+    }
+  });
+
+  function buildThumbs(): void {
+    thumbList.replaceChildren();
+    thumbs.length = 0;
+    for (const rec of recs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pdf-thumb';
+      btn.dataset['page'] = String(rec.index);
+      const box = document.createElement('span');
+      box.className = 'pdf-thumb-box';
+      const canvas = document.createElement('canvas');
+      box.appendChild(canvas);
+      const label = document.createElement('span');
+      label.className = 'pdf-thumb-label';
+      btn.append(box, label);
+      btn.addEventListener('click', () => goTo(rec.index));
+      thumbList.appendChild(btn);
+      thumbs.push({ btn, canvas, label, rendered: false, visible: false });
+      layoutThumb(rec.index);
+      thumbObserver?.observe(btn);
+    }
+  }
+
+  /** Size, label and deleted state of one thumbnail; redraws it when it is on screen (rotation, delete, undo). */
+  function layoutThumb(i: number): void {
+    const t = thumbs[i];
+    const rec = recs[i];
+    if (!t || !rec) return;
+    const rotation = (rec.proxy.rotate + (state.rotations.get(i) ?? 0)) % 360;
+    const vp = rec.proxy.getViewport({ scale: 1, rotation });
+    const k = THUMB_W / (vp.width || THUMB_W);
+    t.canvas.style.width = `${Math.round(vp.width * k)}px`;
+    t.canvas.style.height = `${Math.round(vp.height * k)}px`;
+    const deleted = state.deletedPages.has(i);
+    t.btn.classList.toggle('deleted', deleted);
+    t.label.textContent = deleted ? `${i + 1} · deleted` : String(i + 1);
+    t.btn.setAttribute('aria-label', deleted ? `Page ${i + 1} (deleted)` : `Page ${i + 1}`);
+    t.task?.cancel();
+    t.rendered = false;
+    if (t.visible) void renderThumb(i);
+  }
+
+  async function renderThumb(i: number): Promise<void> {
+    const t = thumbs[i];
+    const rec = recs[i];
+    if (!t || !rec || t.rendered || disposed) return;
+    t.rendered = true;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rotation = (rec.proxy.rotate + (state.rotations.get(i) ?? 0)) % 360;
+    const base = rec.proxy.getViewport({ scale: 1, rotation });
+    const vp = rec.proxy.getViewport({ scale: (THUMB_W / (base.width || THUMB_W)) * dpr, rotation });
+    t.canvas.width = Math.max(1, Math.floor(vp.width));
+    t.canvas.height = Math.max(1, Math.floor(vp.height));
+    try {
+      const task = rec.proxy.render({
+        canvas: t.canvas,
+        viewport: vp,
+        annotationMode: pdfjs.AnnotationMode.DISABLE,
+      });
+      t.task = task;
+      await task.promise;
+    } catch {
+      t.rendered = false; // cancelled by a re-layout
+    }
+  }
+
+  /** Far out of view: free the pixels; the thumbnail is drawn again when it comes back. */
+  function releaseThumb(t: Thumb): void {
+    t.task?.cancel();
+    t.rendered = false;
+    t.canvas.width = 0;
+    t.canvas.height = 0;
+  }
+
+  function markCurrentThumb(reveal = false): void {
+    if (markedThumb === currentPage && !reveal) return;
+    thumbs[markedThumb]?.btn.classList.remove('current');
+    thumbs[markedThumb]?.btn.removeAttribute('aria-current');
+    markedThumb = currentPage;
+    const t = thumbs[currentPage];
+    if (!t) return;
+    t.btn.classList.add('current');
+    t.btn.setAttribute('aria-current', 'page');
+    if (!side.hidden && !thumbList.hidden) t.btn.scrollIntoView?.({ block: 'nearest' });
+    for (const b of outlineEl.querySelectorAll('[aria-current]')) b.removeAttribute('aria-current');
+  }
+
+  interface OutlineItem {
+    title?: string;
+    dest?: string | unknown[] | null;
+    items?: OutlineItem[];
+  }
+
+  async function goToDest(dest: string | unknown[] | null | undefined): Promise<void> {
+    if (!doc || dest == null) return;
+    try {
+      const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+      const target = Array.isArray(d) ? d[0] : null;
+      if (target == null) return;
+      const idx = typeof target === 'object' ? await doc.getPageIndex(target as Parameters<PDFDocumentProxy['getPageIndex']>[0]) : Number(target);
+      if (Number.isFinite(idx)) goTo(idx);
+    } catch {
+      // a destination that cannot be resolved is ignored
+    }
+  }
+
+  async function buildOutline(): Promise<void> {
+    let items: OutlineItem[] | null = null;
+    try {
+      items = (await doc?.getOutline()) as OutlineItem[] | null;
+    } catch {
+      items = null;
+    }
+    if (disposed || !items?.length) return;
+    let budget = 2000;
+    const list = (nodes: OutlineItem[], depth: number): HTMLUListElement => {
+      const ul = document.createElement('ul');
+      for (const n of nodes) {
+        if (budget-- <= 0 || depth > 8) break;
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = n.title?.trim() || '(untitled)';
+        b.title = b.textContent;
+        b.disabled = n.dest == null;
+        b.addEventListener('click', () => void goToDest(n.dest));
+        li.appendChild(b);
+        if (n.items?.length) li.appendChild(list(n.items, depth + 1));
+        ul.appendChild(li);
+      }
+      return ul;
+    };
+    outlineEl.replaceChildren(list(items, 0));
+    const tabBtns = (['Pages', 'Outline'] as const).map((name) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.textContent = name;
+      b.addEventListener('click', () => select(name === 'Pages'));
+      return b;
+    });
+    const select = (pages: boolean) => {
+      thumbList.hidden = !pages;
+      outlineEl.hidden = pages;
+      tabBtns[0]!.setAttribute('aria-selected', String(pages));
+      tabBtns[1]!.setAttribute('aria-selected', String(!pages));
+    };
+    tabs.replaceChildren(...tabBtns);
+    tabs.hidden = false;
+    select(true);
+  }
+
+  // ---- sign: draw a signature, place it like an inserted image (not a digital signature) ----
+  function createSignPad(): HTMLButtonElement {
+    const pad = document.createElement('div');
+    pad.className = 'sign-pad';
+    pad.hidden = true;
+    pad.setAttribute('role', 'group');
+    pad.setAttribute('aria-label', 'Signature pad');
+    const canvas = document.createElement('canvas');
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'Signature pad: draw with the mouse, a pen or a finger');
+    canvas.style.width = `${PAD_W}px`;
+    canvas.style.height = `${PAD_H}px`;
+    const actions = document.createElement('div');
+    actions.className = 'sign-actions';
+    const mk = (text: string, title: string, fn: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tb-btn';
+      b.textContent = text;
+      b.title = title;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const placeBtn = mk('Place', 'Place the signature on the current page', () => void place());
+    const lastBtn = mk('Use last signature', 'Place the signature you drew before in this session', () => {
+      if (!lastSignature) return;
+      void insertImage(lastSignature.blob, lastSignature.density);
+      close(true);
+    });
+    const clearBtn = mk('Clear', 'Erase the pad', () => {
+      strokes = [];
+      redraw();
+    });
+    const cancelBtn = mk('Cancel', 'Close the pad (Esc)', () => close(true));
+    const hint = document.createElement('span');
+    hint.className = 'sign-hint';
+    hint.textContent = 'An image, not a digital signature.';
+    actions.append(placeBtn, clearBtn, cancelBtn, lastBtn, hint);
+    pad.append(canvas, actions);
+    tb.extra.appendChild(pad);
+
+    let strokes: InkPoint[][] = [];
+    let drawing: InkPoint[] | null = null;
+    let ctx: CanvasRenderingContext2D | null = null;
+    const dpr = () => Math.min(3, window.devicePixelRatio || 1);
+
+    function setup(): void {
+      const d = dpr();
+      canvas.width = Math.round(PAD_W * d);
+      canvas.height = Math.round(PAD_H * d);
+      try {
+        ctx = canvas.getContext('2d');
+      } catch {
+        ctx = null;
+      }
+      ctx?.setTransform(d, 0, 0, d, 0, 0);
+    }
+    function redraw(): void {
+      placeBtn.disabled = strokes.length === 0;
+      if (!ctx) return;
+      ctx.clearRect(0, 0, PAD_W, PAD_H);
+      drawStrokes(ctx, drawing ? [...strokes, drawing] : strokes);
+    }
+    function close(refocus: boolean): void {
+      pad.hidden = true;
+      drawing = null;
+      signClose = undefined;
+      signBtn.setAttribute('aria-pressed', 'false');
+      if (refocus) signBtn.focus();
+    }
+    function open(): void {
+      strokes = [];
+      drawing = null;
+      setup();
+      redraw();
+      lastBtn.hidden = !lastSignature;
+      pad.hidden = false;
+      signBtn.setAttribute('aria-pressed', 'true');
+      signClose = close;
+      canvas.focus();
+    }
+
+    const at = (ev: PointerEvent) => padPoint(ev, canvas.getBoundingClientRect());
+    canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.button > 0 || drawing) return;
+      ev.preventDefault();
+      try {
+        canvas.setPointerCapture?.(ev.pointerId);
+      } catch {
+        // synthetic events have no active pointer
+      }
+      drawing = [at(ev)];
+      redraw();
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      if (!drawing) return;
+      drawing.push(at(ev));
+      redraw();
+    });
+    const end = () => {
+      if (!drawing) return;
+      strokes.push(drawing);
+      drawing = null;
+      redraw();
+    };
+    canvas.addEventListener('pointerup', end);
+    canvas.addEventListener('pointercancel', end);
+
+    async function place(): Promise<void> {
+      const box = inkBounds(strokes);
+      if (!box || !ctx) return;
+      const d = dpr();
+      const out = document.createElement('canvas');
+      out.width = Math.max(1, Math.round(box.w * d));
+      out.height = Math.max(1, Math.round(box.h * d));
+      const octx = out.getContext('2d');
+      if (!octx) return;
+      octx.drawImage(canvas, box.x * d, box.y * d, box.w * d, box.h * d, 0, 0, out.width, out.height);
+      const blob = await new Promise<Blob | null>((res) => out.toBlob(res, 'image/png'));
+      if (!blob) return;
+      lastSignature = { blob, density: d / SIGN_PT_PER_PX };
+      close(true);
+      await insertImage(blob, lastSignature.density);
+    }
+
+    document.addEventListener('keydown', onSignKey);
+    signBtn = tb.button('Sign', 'Draw a signature and place it on the page (an image, not a digital signature)', () => (pad.hidden ? open() : close(true)), 'signature');
+    signBtn.setAttribute('aria-pressed', 'false');
+    return signBtn;
+  }
   // ---- overlays: form controls, added fields, text boxes ----
   function placeEl(el: HTMLElement, rec: PageRec, rect: Rect): void {
     const [x1, y1] = rec.viewport.convertToViewportPoint(rect[0], rect[1]) as [number, number];
@@ -560,7 +1015,7 @@ export function renderPdfView(
   }
 
   /** Reads a PNG/JPEG (other types are converted to PNG) and places it on the current page. */
-  async function insertImage(blob: Blob): Promise<void> {
+  async function insertImage(blob: Blob, density = 1): Promise<void> {
     if (readonly) return;
     let mime: ImageSpec['mime'] = blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
     let bmp: ImageBitmap;
@@ -606,9 +1061,12 @@ export function renderPdfView(
     if (!rec) return;
     const pw = rec.viewport.width / scale();
     const ph = rec.viewport.height / scale();
-    const k = Math.min(1, (pw * 0.5) / bmp.width, (ph * 0.5) / bmp.height);
-    const w = bmp.width * k;
-    const h = bmp.height * k;
+    // `density`: image pixels per PDF point (1 for pictures; a signature is drawn at screen resolution)
+    const iw = bmp.width / density;
+    const ih = bmp.height / density;
+    const k = Math.min(1, (pw * 0.5) / iw, (ph * 0.5) / ih);
+    const w = iw * k;
+    const h = ih * k;
     // centre of the visible part of the page, in PDF space
     const pb = rec.overlay.getBoundingClientRect();
     const sb = scroller.getBoundingClientRect();
@@ -1087,6 +1545,7 @@ export function renderPdfView(
         case 'restorePage': {
           const rec = recs[op.page];
           if (rec) {
+            layoutThumb(rec.index);
             layoutPage(rec);
             buildOverlay(rec);
             renderVisible();
@@ -1103,6 +1562,9 @@ export function renderPdfView(
       disposed = true;
       textGen++;
       observer?.disconnect();
+      thumbObserver?.disconnect();
+      for (const t of thumbs) t.task?.cancel();
+      document.removeEventListener('keydown', onSignKey);
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('paste', onPaste);
       finder.close();

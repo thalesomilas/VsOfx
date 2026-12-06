@@ -4,7 +4,7 @@ See [arch42.md](arch42.md) for architecture, library decisions and the security 
 
 ## Status (2026-11-22)
 
-Version 1.3.0: Phases 0–8 are implemented (Office, ODF, PDF forms, CSV, Markdown WYSIWYG (later dropped, see below), rich text, tables, alignment, sheet selection/copy/paste, sheet add/remove/rename, column widths, wrap). The `.vsix` is 1.87 MB. **Phase 9 (below) is the current plan.** The phase descriptions after this section are kept as history; the original 0.0.1 status follows.
+Version 1.3.0: Phases 0–8 are implemented (Office, ODF, PDF forms, CSV, Markdown WYSIWYG (later dropped, see below), rich text, tables, alignment, sheet selection/copy/paste, sheet add/remove/rename, column widths, wrap). The `.vsix` is 1.87 MB. **Phase 10 (2026-12-06, below Phase 9) is the current plan; Phase 9 is done.** The phase descriptions after this section are kept as history; the original 0.0.1 status follows.
 **Decision 2026-11-22: Markdown editor dropped.** VsOfx has no Markdown editor or viewer; VS Code's built-in Markdown editor and preview are used. Removed: the `vsofx.dataEditor` option editor, the `text` splice edit, the code view, `markdown-it`, the code highlighter and the diagram relay. All Markdown items in the phases and the backlog below are dropped.
 
 
@@ -311,7 +311,7 @@ Next:
 
 ---
 
-## Phase 9 – Simple, fast, pleasant (current plan, 2026-11-22)
+## Phase 9 – Simple, fast, pleasant (done in 1.4.0, 2026-11-22)
 
 Aim: the everyday essentials of an office suite, done so well that people enjoy using them, in a VS Code-native, professional look, with a package **≤ 2 MB**. Not a Word/Excel clone. Architecture changes are AD-17 … AD-20 in [arch42.md](arch42.md).
 
@@ -410,6 +410,82 @@ Done (Wave 3): P4, P5, U1; U2 skipped (D3 shortcuts are enough for now).
 Done: S2, S3, S4 (sort as a batch of cell edits; `lines` edit for insert/delete with formula rewrites as cell edits in the same batch, merges refused; AutoSum for xlsx/ods). Limits: see CHANGELOG 1.4.0.
 
 Done: D2, D3, D4, D5 (word count only; sheet stats stay in the sheet view), D6, N1. D2 offers Normal, Heading 1-3 and Quote (no Title). D3 chords: Ctrl+B/I/U/K, Ctrl+Shift+X, Ctrl+Shift+7/8, Ctrl+Alt+0..3 (by key position); not done: Ctrl+Shift+V and the Ctrl+/ list. D4 also fixed mammoth dropping underline on open (`styleMap: u => u`). D6 saves zoom, scroll of scrollable areas (by CSS class) and the active sheet tab through the webview state; a PDF's scroll may not be restored because its pages render late. N1: command palette only, no CSV, no Explorer menu; the host writes a stored (uncompressed) zip itself (`src/host/newDocument.ts`, about 3 KB per file).
+
+## Phase 10 – Depth per format (research 2026-12-06, current plan)
+
+Aim unchanged from Phase 9: the everyday essentials, VS Code-native, package ≤ 2 MB (now 1.24 MB, so about 650 KB of headroom). Phase 10 goes deeper into the seven formats people open most: `.docx`, `.xlsx`, `.odt`, `.ods`, `.pdf`, `.csv`, `.tsv`. **Simplicity rule for this phase:** a new feature is either invisible until used (a shortcut, a hidden-by-default pane), or one more button in an existing group. No new settings, no dialogs where an inline bar works, no change to what existing buttons do.
+
+### 10.1 Research summary
+
+**Competitors (VS Code Marketplace, December 2026).**
+
+| Extension | Scope | What it tells us |
+|---|---|---|
+| [Document Viewer (Syncfusion)](https://marketplace.visualstudio.com/items?itemName=SyncfusionInc.Document-Viewer-VSCode-Extensions) | PDF, Word, Excel, Markdown, CSV, TSV; ~74 k installs | The largest newcomer; its own listing calls the editing "basic" |
+| [jdoc Office Viewer & Editor](https://marketplace.visualstudio.com/items?itemName=fefeding.jdoc-viewer), [DocDeck](https://marketplace.visualstudio.com/items?itemName=vishalpatil.docdeck), [Office Editor](https://marketplace.visualstudio.com/items?itemName=VTzy137.xlsx-csv-pdf-docx-pptx), [MD Editor & Office Viewer](https://socket.dev/vscode/package/advancer-limited.vscode-md-editor) | Office + PDF viewing, some editing | Many small, new entrants; none advertises a sandbox or byte-faithful saving |
+| [Data Wrangler (Microsoft)](https://code.visualstudio.com/docs/datascience/data-wrangler) | csv, tsv, xlsx, parquet | Column statistics, sort, filters, jump to column; cleaning through generated pandas code, not editing in place |
+| [Rainbow CSV](https://github.com/mechatroner/vscode_rainbow_csv/blob/master/README.md) | CSV in the text editor | Sticky header, column name on hover, virtual align, CSVLint (consistency check); weak with many columns and multi-line fields |
+
+Our niche stays the same: editing in place with VS Code's own save, undo and hot exit, sandboxed, the file otherwise saved unchanged. What the others show that we lack: for CSV, a header that stays visible and a check that every row has the same number of fields; for PDF, the page sidebar (below).
+
+**PDF: what users now expect.** Firefox 150 (April 2026) turned its pdf.js viewer into an editor: a page sidebar where pages are reordered, copied, deleted and exported; Firefox 151 (May 2026) merges PDFs by appending a file from the sidebar; signatures are drawn once and kept for reuse, and are explicitly *not* legally binding e-signatures ([PCWorld](https://www.pcworld.com/article/3121683/firefox-150-turns-its-pdf-viewer-into-a-real-pdf-editor.html), [OMG! Ubuntu 150](https://www.omgubuntu.co.uk/2026/04/firefox-150-features), [OMG! Ubuntu 151](https://www.omgubuntu.co.uk/2026/05/firefox-151-released), [guide](https://windowsforum.com/news/firefox-pdf-editor-guide-fill-forms-merge-pages-add-signatures-and-understand-the-limits.449782/)). pdf.js's own editor layer offers free text, ink, stamp, highlight and signature ([Nutrient on AnnotationEditorLayer](https://www.nutrient.io/blog/pdfjs-annotation-editor-layer/)); we keep saving through pdf-lib, so we do not adopt that layer (two save paths would conflict). Page operations through pdf-lib invalidate existing digital signatures ([example PR](https://github.com/PylotLight/Surffish/pull/61)): the UI must say so when a signed PDF is changed.
+
+**PDF: non-Latin text.** pdf-lib's standard fonts cover WinAnsi only; anything else needs fontkit and an embedded TrueType/OpenType font, and for form fields the full font (`subset: false`), because people type characters later that a subset does not contain ([pdf-lib](https://github.com/hopding/pdf-lib), [font guide](https://abcrimson.github.io/modern-pdf-lib/guide/fonts)). WinAnsi lacks for example Turkish ğ ş ı İ, Polish ł ż, Czech č ř: a real limit for many European users. Cost: fontkit plus a font file, several hundred KB. Needs a design note (option without bundle cost: the user picks a `.ttf` once).
+
+**Word / Writer: page look.** Word keeps the UI theme and the page colour apart: in dark mode a "Switch Modes" toggle shows the white page; it is a personal view preference, never saved in the file, and printing always uses the light page ([Microsoft: Dark Mode in Word](https://support.microsoft.com/en-us/office/dark-mode-in-word-e17b79a3-762f-4280-a81c-a15a859a693a)). VsOfx draws the page in the editor background colour only, so a user cannot see how the document will look on paper. Fidelity: mammoth drops text colour, highlight, font size, headers/footers and page size. `docx-preview` (Apache-2.0) renders pages with headers and footers ([npm](https://www.npmjs.com/package/docx-preview)) but its HTML is not mapped to paragraphs, so it cannot replace the editing surface; at most a read-only "print layout", to be weighed against its size.
+
+**Spreadsheets.** exceljs has had no release since October 2023 and is rated inactive ([Snyk](https://security.snyk.io/package/npm/exceljs)); maintained forks exist (`@protobi/exceljs`, `devextreme-exceljs-fork`), SheetJS on npm is frozen at 0.18.5 ([overview](https://github.com/loculus-project/loculus/issues/7976)). No switch now; add the risk to arch42 §11 and compare the forks at the next dependency update. Keyboard: web spreadsheets take Ctrl+D / Ctrl+R (fill down / right) and Ctrl+Arrow (jump to the edge of the data) over the browser's meaning ([Zoho Sheet](https://help.zoho.com/portal/en/kb/sheet/getting-started-with-zoho-sheet/articles/view-all-the-keyboard-shortcuts-for-sheet-16-9-2019), [DevExpress](https://docs.devexpress.com/AspNet/117687/components/spreadsheet/keyboard-shortcuts)). VsOfx has neither, nor Home/End, Ctrl+Home/End or Page Up/Down. Formulas: `@formulajs/formulajs` (MIT) implements most Excel functions ([npm](https://www.npmjs.com/package/@formulajs/formulajs)); size not measured yet, so the own engine stays.
+
+**Comparing versions.** No established extension shows a readable diff of `.xlsx`/`.docx`; people configure git `textconv` ([example](https://www.github.com/infotroph/gitMSOfficeDiff), [zip-diff](https://github.com/sandraros/zip-diff/blob/main/README.md)). For VS Code users this is a gap we can fill: the webview extracts plain text (paragraphs; cells as TSV), the host opens VS Code's diff editor on two virtual text documents. Parsing stays in the webview.
+
+**UI kit.** The Webview UI Toolkit is deprecated since January 2025; `vscode-elements` (Lit) and `@vscode/codicons` are the alternatives ([vscode-elements](https://vscode-elements.github.io/getting-started)). Decision: keep the own 16×16 SVG icons (no font, near zero bytes) and the `--vscode-*` tokens; no UI library.
+
+### 10.2 Ideas and feasibility
+
+Value H/M/L, effort S/M/L as in 9.3.
+
+| ID | Format | Idea | Value | Effort | Size | Verdict |
+|---|---|---|---|---|---|---|
+| **K1** | sheets | Keyboard: Ctrl+Arrow (edge of data), Ctrl+Shift+Arrow (extend), Home / End (row start / last used column), Ctrl+Home / Ctrl+End, Page Up / Page Down (+Shift) | H | S | +1 KB | Wave 1 (Haiku) |
+| **K2** | sheets | Fill down / right (Ctrl+D / Ctrl+R): copy the top row / left column of the selection, relative references shifted; one undo step | H | S-M | +1.5 KB | Wave 1 (Haiku) |
+| K3 | sheets | Find & Replace (Ctrl+H) in the find bar; replace all = one batch | H | M | +2 KB | Wave 2 |
+| K4 | xlsx, ods | Cell format: bold, italic, fill colour, number format presets (General, 0.00, %, currency, date); new `style` edit kind | H | M-L | +4 KB | Wave 2, design note |
+| K5 | csv, tsv | First row as header (sticky; column name in the name box and tooltip), rows with a different field count marked, "comma · UTF-8 · LF" in VS Code's status bar | M | S-M | +2 KB | Wave 2 |
+| K6 | sheets | Sheet zoom (from 7.2) | M | S | +1 KB | Wave 2 |
+| K7 | csv, tsv | Raise the 10,000-row cap for CSV/TSV (the grid is virtual already); measure first | M | M | 0 | Wave 2 |
+| K8 | xlsx | Show cell notes, hyperlinks, data-validation lists (view only) | M | M | +3 KB | Later |
+| **W1** | docx, odt | Paper view toggle: white page of the document's width with a shadow, dark text, on a grey desk; view preference only (per file, view state), printing unchanged | M-H | S | +1 KB | Wave 1 (Sonnet) |
+| W2 | docx | Show text colour, highlight and font size (read the run properties alongside mammoth) | M | M | +2 KB | Wave 2, design note |
+| W3 | docx, odt | Find & Replace (Ctrl+H) | H | M | +2 KB | Wave 2 |
+| W4 | odt | Writer formatting on par with Word (B/I/U, lists, styles) | M | L | +6 KB | Wave 3 |
+| W5 | docx, odt | Ctrl+Shift+V paste as plain text; Ctrl+/ shortcut list (left over from D3) | M | S | +1 KB | Wave 2 |
+| W6 | docx | Read-only "print layout" with docx-preview | M | M | ≈ +150 KB? | Later, measure |
+| **F1** | pdf | Sidebar (toggle, hidden by default): page thumbnails, drawn lazily, click to go; Outline tab with the PDF's bookmarks when it has any | H | M | +4 KB | Wave 1 (Sonnet) |
+| **F2** | pdf | Sign: draw a signature on a pad, it is placed like an inserted image (reuses the image op: move, resize, undo); kept for this session; tooltip says it is not a digital signature | H | S-M | +3 KB | Wave 1 (Sonnet) |
+| F3 | pdf | In the sidebar: drag to reorder pages, insert a blank page, append another PDF, extract selected pages to a new file; warn on signed PDFs | H | M-L | +5 KB | Wave 2 (after F1) |
+| F4 | pdf | Password-protected PDFs: ask for the password, view and fill | M | S-M | +1 KB | Wave 2 |
+| F5 | pdf | Unicode text in fields and fixed text (embedded font) | H for non-English | L | 300+ KB | Design note |
+| F6 | pdf | Highlight and ink annotations | M | M-L | +5 KB | Later |
+| X2 | docx, xlsx, odt, ods, csv | Compare with the Git HEAD version or another file as a text diff in VS Code's diff editor | H | M-L | +4 KB | Wave 2, design note |
+| X3 | all | Status bar: sheet cell address, CSV delimiter / encoding / line ends | M | S | +1 KB | Wave 2 |
+
+### 10.3 Wave 1 (started 2026-12-06: one Sonnet agent, one Haiku agent)
+
+Same rules as 9.4: each agent works only in its own files, runs only its own tests and the typecheck, and does not commit; the integrator runs `npm run check`, `npm run package`, reviews the diff and updates README and CHANGELOG.
+
+| Agent | Tasks | Files it owns |
+|---|---|---|
+| Sonnet | F1, F2, W1 | `src/webview/views/pdfView.ts`, `src/webview/views/textView.ts` (W1 toggle only), `src/webview/style.css`, `src/webview/ui/toolbar.ts` (new icons only), `src/webview/viewState.ts` (one new field), new `test/pdfSidebar.test.ts`, new `test/paperView.test.ts` |
+| Haiku | K1, K2 | `src/webview/views/sheetView.ts` (key handler and fill), `src/shared/refShift.ts` (new export only), new `test/sheetKeys.test.ts` |
+
+**Result (2026-12-06):** K1, K2, F1, F2 and W1 are implemented. `npm run check` is green (339 tests in 24 files), `npm run test:integration` passes 9 tests in VS Code (after fixing the extension id in the test to `ThalesoMilas.vsofx`), the `.vsix` is 1.32 MB (+80 KB over 1.4.0, mostly `webview.js` growth from the Print button before this wave; this wave adds about 11 KB). Integrator changes: Ctrl+Page Up / Down are left to VS Code (switch tabs); the paper view uses the shared `--desk` and `--paper-shadow` tokens; the PDF sidebar CSS moved above the skeleton block (theme-token test). Known limits: thumbnails and the signature pad are verified in jsdom only (real drawing, lazy rendering, look in light / dark / high-contrast themes are on the manual checklist); keyboard-only users cannot draw a signature (Cancel / "Use last signature" work); find highlights keep theme colours on the white paper; Ctrl+Shift+D / R do nothing; a fill that grows the sheet does not shrink it again on undo (same as paste).
+
+**Done when (Wave 1):**
+- K1: in jsdom, for xlsx, ods and csv: Ctrl+Down from a filled cell stops at the last filled cell before a gap, from an empty cell at the next filled one, else at the last row; the same for the other three directions; Shift extends the selection; Home / End / Ctrl+Home / Ctrl+End / Page Up / Page Down move as in Excel; nothing happens while a cell is being edited.
+- K2: Ctrl+D over A1:A3 with A1 `=B1*2` writes `=B2*2`, `=B3*2` (`$B$1` stays); one undo step restores both; a single selected cell copies from the cell above; Ctrl+R likewise; read-only sheets and CSV formulas-as-text behave sensibly; save + reload shows the result.
+- F1: a sidebar button (pressed state, remembered per file) shows thumbnails for every page, drawn only when scrolled into view; clicking one goes to the page; the current page is highlighted; deleted and rotated pages are shown as such; an Outline tab appears only when the PDF has bookmarks; keyboard reachable; hidden by default.
+- F2: a Sign button opens a small pad (draw with mouse, pen or touch; Clear, Cancel, Place); Place goes into the existing "place an image" flow; undo removes it; the tooltip says "not a digital signature".
+- W1: a toggle on Word and Writer shows the page as white paper (dark text, the document's page width, shadow) on a neutral background in any theme; the state is per file and survives reload; printing and saving are unchanged; off by default.
 
 ## Milestones
 

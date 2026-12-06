@@ -263,6 +263,8 @@ Today every paragraph is its own `contenteditable` (`data-p` = paragraph index).
 |---|---|
 | Package size close to the limit (1.87 MB in 1.3.0). | AD-17; size gate; size note for new dependencies. |
 | exceljs is the largest dependency (~945 KB). | Keep; an own xlsx writer is possible later (ods shows the scale) but risky for fidelity. |
+| exceljs is unmaintained: no release since October 2023, rated inactive (Snyk, checked 2026-12-06). | Runs only in the sandboxed worker, so a parser bug cannot reach the network or disk. At the next dependency update compare the maintained forks (`@protobi/exceljs`, `devextreme-exceljs-fork`) by diff, size and license (plan.md 10.1). |
+| Page operations rewrite PDFs through pdf-lib, which invalidates existing digital signatures. | Say so in the UI before changing a signed PDF (plan.md F3). |
 | Webview start parses all bundles for every format. | AD-17 lazy pdf chunk; later per-family worker chunks. |
 | Single editing surface (AD-18) can break edit mapping. | `beforeinput` intercepts all structural changes; a fallback re-sync compares blocks by `data-p`; dedicated jsdom tests per input type. |
 | Save depends on a live webview. | Host keeps original bytes + edits and replays on reopen. |

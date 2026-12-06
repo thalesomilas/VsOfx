@@ -23,7 +23,7 @@ export function runWorker(factory: (format: Format) => FormatAdapter): void {
       switch (req.op) {
         case 'load': {
           if (req.format === 'pdf') assertPdf(req.bytes);
-          else if (!isTextFormat(req.format)) assertOfficePackage(req.bytes);
+          else if (req.format !== 'djvu' && !isTextFormat(req.format)) assertOfficePackage(req.bytes); // the DjVu adapter checks its own header
           adapter = withBatches(factory(req.format));
           const model = await adapter.load(req.bytes, req.edits);
           const result: LoadResult = { model, readonly: adapter.readonly };
@@ -41,6 +41,12 @@ export function runWorker(factory: (format: Format) => FormatAdapter): void {
           // copy, but hand it over (transfer) instead of cloning it a second time.
           const bytes = (await adapter.save()).slice();
           scope.postMessage({ id: req.id, ok: true, result: bytes }, [bytes.buffer]);
+          break;
+        }
+        case 'render': {
+          if (!adapter?.renderPage) throw new Error('This document has no pages to draw');
+          const page = await adapter.renderPage(req.page, req.dpi);
+          scope.postMessage({ id: req.id, ok: true, result: page }, [page.rgba.buffer]);
           break;
         }
       }

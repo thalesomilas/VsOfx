@@ -4,7 +4,7 @@ import type { EditorCommand, HostMessage, WebviewMessage } from '../shared/messa
 import { asBytes } from '../shared/bytes';
 import { pdfEditLabel } from '../shared/pdf';
 import { SAFE_HREF } from '../shared/richtext';
-import { formatFromPath, isEdit, type Edit, type Format } from '../shared/model';
+import { formatFromPath, isEdit, isViewOnlyFormat, type Edit, type Format } from '../shared/model';
 import { OfficeDocument } from './OfficeDocument';
 import { buildWebviewHtml, makeNonce } from './webviewHtml';
 
@@ -112,7 +112,7 @@ export class OfficeEditorProvider implements vscode.CustomEditorProvider<OfficeD
     this.panels.set(key, set);
     const format = formatFromPath(document.uri.path);
     // The first editor of a document is editable, further ones are read-only mirrors.
-    const readonly = format === 'pptx' || format === 'odp' || format === 'odg' || set.size > 0;
+    const readonly = isViewOnlyFormat(format) || set.size > 0;
     set.add(panel);
     this.docs.set(key, document);
     this.info.set(panel, { document, format, readonly });

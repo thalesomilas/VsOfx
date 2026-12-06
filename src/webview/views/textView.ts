@@ -19,7 +19,7 @@ import {
   type Run,
   type TableSpec,
 } from '../../shared/richtext';
-import { reportStatus } from '../viewState';
+import { patchViewState, reportStatus, viewState } from '../viewState';
 import { createFindBar, domFinder } from '../ui/findBar';
 import { addZoom, createToolbar, type IconName, type Toolbar } from '../ui/toolbar';
 import type { EditHandler, View } from './types';
@@ -219,6 +219,15 @@ export function renderTextView(
     if (on) buildNav();
   }, 'outline');
   tb.toggle('', 'Show formatting marks (paragraph ends)', (on) => page.classList.toggle('marks', on), 'pilcrow');
+  // Paper view: a view preference only (never saved in the file); remembered per document.
+  const paperBtn = tb.toggle('', 'Paper view: show the page as white paper', (on) => {
+    page.classList.toggle('paper', on);
+    patchViewState({ paper: on });
+  }, 'paper');
+  if (viewState().paper === true) {
+    page.classList.add('paper');
+    paperBtn.setAttribute('aria-pressed', 'true');
+  }
 
   // ---- formatting (Word) ----
   const linkBar = document.createElement('div');

@@ -2,7 +2,9 @@ import type { Format } from '../../shared/model';
 import type { FormatAdapter } from './Adapter';
 import { assertOfficePackage, withBatches } from './common';
 import { CsvAdapter } from './csvAdapter';
+import { DjvuAdapter } from './djvuAdapter';
 import { DocxAdapter } from './docxAdapter';
+import { EpubAdapter } from './epubAdapter';
 import { OdpAdapter } from './odpAdapter';
 import { OdsAdapter } from './odsAdapter';
 import { OdtAdapter } from './odtAdapter';
@@ -40,5 +42,9 @@ function adapterFor(format: Format): FormatAdapter {
       return new PdfAdapter();
     case 'csv':
       return new CsvAdapter();
+    case 'epub':
+      return new EpubAdapter();
+    case 'djvu':
+      return new DjvuAdapter();
   }
 }

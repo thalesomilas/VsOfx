@@ -2,14 +2,14 @@
 import { inverseOp, isPdfEdit, type PdfEdit, type PdfStateJson } from './pdf';
 import { CELL_BASE, isAnchorIndex, isNewParaIndex, isParaFmt, isTableSpec, type ParaFmt, type TableSpec } from './richtext';
 
-export type Format = 'docx' | 'xlsx' | 'pptx' | 'odt' | 'ods' | 'odp' | 'odg' | 'pdf' | 'csv';
+export type Format = 'docx' | 'xlsx' | 'pptx' | 'odt' | 'ods' | 'odp' | 'odg' | 'pdf' | 'csv' | 'epub' | 'djvu';
 
-export const FORMATS: readonly Format[] = ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'odg', 'pdf', 'csv'];
+export const FORMATS: readonly Format[] = ['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'odg', 'pdf', 'csv', 'epub', 'djvu'];
 
 /** File extension -> format. */
 const EXTENSIONS: Record<string, Format> = {
   docx: 'docx', xlsx: 'xlsx', pptx: 'pptx', odt: 'odt', ods: 'ods', odp: 'odp', odg: 'odg', pdf: 'pdf',
-  csv: 'csv', tsv: 'csv', tab: 'csv',
+  csv: 'csv', tsv: 'csv', tab: 'csv', epub: 'epub', djvu: 'djvu', djv: 'djvu',
 };
 
 export function formatFromPath(path: string): Format | undefined {
@@ -19,6 +19,9 @@ export function formatFromPath(path: string): Format | undefined {
 }
 
 export const isTextFormat = (f: Format): boolean => f === 'csv';
+
+/** Formats that are only viewed (never edited, never saved with changes). */
+export const isViewOnlyFormat = (f: Format | undefined): boolean => f === 'pptx' || f === 'odp' || f === 'odg' || f === 'epub' || f === 'djvu';
 
 /** Cell edit. `value`/`old` are the strings a user would type into the cell. */
 export interface CellEdit {
@@ -325,7 +328,44 @@ export interface PdfModel {
   state: PdfStateJson;
 }
 
-export type DocModel = TextModel | SheetModel | SlidesModel | PdfModel;
+/** E-book (.epub, read-only): chapters in reading order, as sanitized HTML. */
+export interface BookModel {
+  type: 'book';
+  title: string;
+  author?: string;
+  /**
+   * Sanitized HTML of each spine item. Element ids are prefixed per chapter (`c<chapter>-<id>`) so they stay
+   * unique when all chapters are shown on one page; links inside the book carry `data-target="<chapter>"` or
+   * `data-target="<chapter>#<prefixed id>"` instead of an href.
+   */
+  chapters: { html: string }[];
+  /** Table of contents (nav document or NCX), flattened; `depth` 0 is the top level. */
+  toc: { label: string; depth: number; chapter: number; anchor?: string }[];
+}
+
+/** A page of a scanned book (.djvu, read-only); pixels are rendered on demand by the worker. */
+export interface PageInfo {
+  /** Size in pixels at `dpi`. */
+  width: number;
+  height: number;
+  dpi: number;
+  /** Text layer (OCR), when the page has one. */
+  text?: string;
+}
+
+export interface PagesModel {
+  type: 'pages';
+  pages: PageInfo[];
+}
+
+/** A page rendered by the worker: RGBA pixels, row-major. */
+export interface RenderedPage {
+  width: number;
+  height: number;
+  rgba: Uint8ClampedArray;
+}
+
+export type DocModel = TextModel | SheetModel | SlidesModel | PdfModel | BookModel | PagesModel;
 
 /** Result of applying an edit in the worker. */
 export interface ApplyResult {

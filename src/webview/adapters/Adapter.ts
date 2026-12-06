@@ -1,4 +1,4 @@
-import type { ApplyResult, DocModel, Edit } from '../../shared/model';
+import type { ApplyResult, DocModel, Edit, RenderedPage } from '../../shared/model';
 
 /** One adapter per file format; runs inside the Web Worker (doc/arch42.md §5). */
 export interface FormatAdapter {
@@ -10,4 +10,6 @@ export interface FormatAdapter {
   applyEdit(edit: Edit): ApplyResult;
   /** Returns the new file bytes: original package plus all edits. */
   save(): Promise<Uint8Array>;
+  /** Page formats (PagesModel): draws page `page` (0-based) at `dpi`. */
+  renderPage?(page: number, dpi: number): Promise<RenderedPage>;
 }
