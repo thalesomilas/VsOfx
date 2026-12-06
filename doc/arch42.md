@@ -45,8 +45,9 @@ Non-goals: full Office fidelity (page layout, headers/footers, charts, pivots, m
 | `@xmldom/xmldom` 0.8 | MIT | XML DOM in the worker (no `DOMParser` there) | ~70 KB |
 | `papaparse` 5.5 | MIT | CSV/TSV parsing | ~20 KB |
 | `fflate` 0.8 | MIT | Zip read/write for all own format code | ~14 KB |
+| `djvu-rs` 0.46 (scalar WebAssembly build) | MIT (crate notices: MIT, Unicode-3.0) | Decode DjVu pages and text layers | ~765 KB (own worker, wasm embedded; ~305 KB gzip) |
 
-Rejected (unchanged reasons): `docx` (generate only), `node-xlsx`/SheetJS npm 0.18 (outdated, advisories), `officeparser` and `odf-kit` (heavy or young), HyperFormula (GPL/commercial), `@vscode/webview-ui-toolkit` (deprecated since 2025-01).
+Rejected (unchanged reasons): `docx` (generate only), `node-xlsx`/SheetJS npm 0.18 (outdated, advisories), `officeparser` and `odf-kit` (heavy or young), HyperFormula (GPL/commercial), `@vscode/webview-ui-toolkit` (deprecated since 2025-01), DjVu.js (GPL v2), epub.js (needs iframes and fetch; EPUB is parsed with own code on fflate + xmldom + the sanitizer).
 
 ## 3. Context and Scope
 
@@ -128,10 +129,11 @@ test/                           vitest unit tests (jsdom), integration tests in 
 | `load(bytes, edits)` | Parse, replay `edits` (unsaved state after reopen or hot exit), return a `DocModel`. |
 | `applyEdit(edit)` | Apply one edit; returns an `ApplyResult` (e.g. the recalculated cell) for the view. |
 | `save()` | New file bytes: original package + edits. |
-| `readonly` | `true` for pptx, odp, odg. |
+| `readonly` | `true` for pptx, odp, odg, epub, djvu. |
+| `renderPage(page, dpi)` | Optional (djvu): draws one page as RGBA; the worker op `render` transfers the buffer. |
 
 ### 5.2 Models and edits
-`DocModel = TextModel | SheetModel | SlidesModel | PdfModel | CodeModel`.
+`DocModel = TextModel | SheetModel | SlidesModel | PdfModel | BookModel | PagesModel`. `BookModel` (epub): title, author, sanitized chapter HTML, table of contents. `PagesModel` (djvu): size, dpi and text of each page; the pixels come later through `renderPage`.
 
 | Edit kind | Formats | Meaning |
 |---|---|---|
@@ -173,7 +175,7 @@ The host validates every received edit with `isEdit` before storing it.
 |---|---|
 | `dist/host.js` | host (node, cjs, own code) |
 | `dist/webview.js` + `dist/webview.css` | UI thread (about 71 KB, no libraries). |
-| `dist/worker-sheet.js`, `dist/worker-doc.js` | classic scripts, loaded on demand with the page nonce; each sets `globalThis.vsofxWorkers[family]` to the source (string literal) of that family's format worker (sheet: xlsx, ods, csv; doc: docx, odt, pptx, odp). `dist/worker-<family>.raw.js` is the intermediate worker and is not shipped. |
+| `dist/worker-sheet.js`, `dist/worker-doc.js`, `dist/worker-djvu.js` | classic scripts, loaded on demand with the page nonce; each sets `globalThis.vsofxWorkers[family]` to the source (string literal) of that family's format worker (sheet: xlsx, ods, csv; doc: docx, odt, pptx, odp, epub; djvu: djvu-rs with its WebAssembly bytes embedded). `.vscodeignore` is an allowlist: every shipped bundle must be listed there (test/packaging.test.ts). `dist/worker-<family>.raw.js` is the intermediate worker and is not shipped. |
 | **(planned)** `dist/pdf.js` | pdf.js, the PDF view and the pdf.js worker source, loaded only for PDF files |
 
 The `.vsix` (built by `npm run package`, named from git) contains `dist/` bundles, `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` and the icon. The workers start from `blob:` URLs, because VS Code serves resources from another origin than the webview, and `new Worker(url)` needs the same origin.
@@ -188,7 +190,7 @@ The `.vsix` (built by `npm run package`, named from git) contains `dist/` bundle
    img-src data: blob:; font-src ${cspSource}; worker-src blob: ${cspSource};
    connect-src 'none'; form-action 'none'; frame-src 'none'
    ```
-   `connect-src 'none'` blocks fetch/XHR/WebSocket/EventSource; `img-src` without remote origins prevents exfiltration through images; no `'unsafe-eval'`. `blob:` workers inherit this policy. **(planned)** A lazily loaded chunk is a `<script>` from `dist/` that carries the same nonce; the policy does not change.
+   `connect-src 'none'` blocks fetch/XHR/WebSocket/EventSource; `img-src` without remote origins prevents exfiltration through images; no `'unsafe-eval'`. **DjVu only (AD-22):** `script-src` also gets `'wasm-unsafe-eval'`, which allows compiling WebAssembly and nothing else (`eval` and `new Function` stay blocked); the wasm bytes are embedded in the worker, never fetched. `blob:` workers inherit this policy. **(planned)** A lazily loaded chunk is a `<script>` from `dist/` that carries the same nonce; the policy does not change.
 3. **Webview options:** `localResourceRoots` = `dist/` only, `enableCommandUris: false`.
 4. **Sanitising:** mammoth and own HTML go through the allowlist sanitizer (no scripts, event handlers or external URLs; images only as `data:`). Links are kept inert (`data-href`) and opened only through the host for `http(s)`/`mailto`.
 5. **PDF:** pdf.js only ever gets bytes, never URLs; PDF JavaScript is never run (`enableScripting` off); form controls are own HTML elements.
@@ -245,6 +247,7 @@ Today every paragraph is its own `contenteditable` (`data-p` = paragraph index).
 | AD-19 | Transfer bytes as `Uint8Array` instead of base64 | VS Code ≥ 1.57 transfers binary data in webview messages; saves 33 % and a copy on big files. The worker also receives and returns them as transferables. `asBytes()` stays tolerant (base64 string, serialised Buffer, number array). |
 | AD-21 | One format worker per family | Measured: the single worker was 1942 KiB (exceljs 923, pdf-lib 448); now sheet 1078, doc 378, pdf 593. +50 KB gzip in the package for about 80 % less code parsed for Word/Writer/slides. A blob: worker cannot `importScripts` under the CSP, so each family is a separate worker source. |
 | AD-20 **(planned)** | Toolbar overflow menu | Narrow editor groups (split view) keep a one-row toolbar. |
+| AD-22 | E-books: EPUB with own code in the doc worker; DjVu with djvu-rs (WebAssembly) in its own worker, `'wasm-unsafe-eval'` only in DjVu webviews | EPUB is zip + XHTML, which the doc worker already handles; the sanitizer gets a book tag set and internal links. DjVu needs a real decoder; the only JS one is GPL. The CSP exception is the narrowest one WebAssembly needs and applies only where it is used; an integration test fails without it. +305 KB in the package. |
 
 ## 10. Quality Requirements
 
@@ -271,6 +274,8 @@ Today every paragraph is its own `contenteditable` (`data-p` = paragraph index).
 | Re-zipping recompresses entries. | Untouched part content is identical; media stored; ODF `mimetype` first and stored. |
 | Shortcuts can collide with VS Code keybindings (e.g. Ctrl+K chords). | Handle keys in the webview and `preventDefault`; test in the integration suite. |
 | `retainContextWhenHidden` costs memory. | Setting `vsofx.retainContextWhenHidden`. |
+| djvu-rs is young (frequent releases, single maintainer) and decodes untrusted files in native-speed code. | Pinned version; it runs in a sandboxed worker without network; pages are capped at 4096 px; upgrades are reviewed like other dependencies. |
+| EPUB chapters are untrusted HTML. | Parsed in the worker and rebuilt by the allowlist sanitizer: no scripts, styles, iframes, SVG or remote URLs; images only as raster `data:` URIs within size caps; DRM-encrypted books are refused. |
 
 ## 12. Glossary
 

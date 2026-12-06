@@ -314,7 +314,7 @@ async function printDoc(type: DocModel['type'], content: HTMLElement): Promise<v
       post({ type: 'print', pdf }, [pdf.buffer]);
       return;
     }
-    post({ type: 'print', html: view?.printHtml?.() ?? printableHtml(content) });
+    post({ type: 'print', html: (await view?.printHtml?.()) ?? printableHtml(content) });
   } catch (err) {
     post({ type: 'error', message: `Printing failed: ${message(err)}` });
   }

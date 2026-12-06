@@ -6,7 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { Edit } from '../../src/shared/model';
 
 interface TestApi {
@@ -161,6 +161,39 @@ describe('VsOfx in VS Code', function () {
     await sleep(300);
     const saved = await PDFDocument.load(fs.readFileSync(file));
     assert.strictEqual((saved.getForm().getField('name') as PDFTextField).getText(), 'Filled in VS Code');
+  });
+
+  it('e-books: DjVu (WebAssembly under the CSP) and EPUB open without errors', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vsofx-'));
+    const epub = path.join(dir, 'book.epub');
+    const xhtml = (body: string) => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>c</title></head><body>${body}</body></html>`;
+    fs.writeFileSync(
+      epub,
+      zipSync({
+        mimetype: [strToU8('application/epub+zip'), { level: 0 }],
+        'META-INF/container.xml': strToU8(
+          '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+        ),
+        'OEBPS/content.opf': strToU8(
+          '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Test book</dc:title></metadata>' +
+            '<manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest>' +
+            '<spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>',
+        ),
+        'OEBPS/c1.xhtml': strToU8(xhtml('<h1>One</h1><p>See <a href="c2.xhtml#x">two</a>.</p><script>alert(1)</script>')),
+        'OEBPS/c2.xhtml': strToU8(xhtml('<h1 id="x">Two</h1><p>End.</p>')),
+      }),
+    );
+    const djvu = tempCopy('book-text.djvu');
+    const violationsBefore = api.violations.length;
+    const errorsBefore = api.errors.length;
+    for (const uri of [vscode.Uri.file(epub), djvu]) {
+      await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
+      await until(() => openTabs(uri).length > 0, `${path.basename(uri.fsPath)} tab`);
+      await sleep(3000); // worker start, WebAssembly compile, first pages
+    }
+    assert.deepStrictEqual(api.errors.slice(errorsBefore), [], 'no error was reported while loading the e-books');
+    const own = api.violations.slice(violationsBefore).filter((v) => /wasm|blob:|webview.js|vscode-resource|vscode-cdn/.test(v.blockedURI));
+    assert.deepStrictEqual(own, [], 'the DjVu decoder and the book must not be blocked by the CSP');
   });
 
   async function textEditSave(name: string, content: string, viewType: string, edit: Edit, expected: string) {

@@ -12,6 +12,10 @@ export type PageRenderer = (page: number, dpi: number) => Promise<RenderedPage>;
 const CSS_DPI = 96;
 /** Renders running at the same time (the worker handles one at a time; one more keeps it busy). */
 const MAX_IN_FLIGHT = 2;
+/** Print resolution: sharp enough for scanned text, small enough that a long book stays printable. */
+export const PRINT_DPI = 150;
+/** Pages in one printable copy (about 150 KB each). */
+export const MAX_PRINT_PAGES = 500;
 
 interface Box {
   index: number;
@@ -297,8 +301,40 @@ export function renderPagesView(container: HTMLElement, model: PagesModel, tb: T
   updateInfo();
   observeAll();
 
+  /** Every page drawn at print resolution, as images in static HTML (the view only keeps the pages near the viewport). */
+  async function printHtml(): Promise<string> {
+    const n = Math.min(total, MAX_PRINT_PAGES);
+    const canvas = document.createElement('canvas');
+    let out = total > n ? `<p class="print-title">The first ${n} of ${total} pages</p>` : '';
+    try {
+      for (let i = 0; i < n && !disposed; i++) {
+        reportStatus(`Preparing page ${i + 1} of ${n} for printing`);
+        const p = pages[i]!;
+        const style = `width:${(p.width / Math.max(1, p.dpi)).toFixed(2)}in;max-width:100%;display:block;margin:0 auto;${i < n - 1 ? 'break-after:page;' : ''}`;
+        let src = '';
+        try {
+          if (render) {
+            const res = await render(i, PRINT_DPI);
+            canvas.width = res.width;
+            canvas.height = res.height;
+            canvas.getContext('2d')?.putImageData(new ImageData(res.rgba as Uint8ClampedArray<ArrayBuffer>, res.width, res.height), 0, 0);
+            src = canvas.toDataURL('image/jpeg', 0.85);
+          }
+        } catch {
+          // a page that cannot be drawn prints as a note
+        }
+        out += /^data:image\//.test(src) ? `<img src="${src}" alt="Page ${i + 1}" style="${style}">` : `<p style="${style}">Page ${i + 1} cannot be displayed.</p>`;
+      }
+    } finally {
+      canvas.width = canvas.height = 0;
+      if (!disposed) status();
+    }
+    return out;
+  }
+
   return {
     applyEdit() {},
+    printHtml,
     dispose() {
       disposed = true;
       observer?.disconnect();

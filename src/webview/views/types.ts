@@ -5,8 +5,8 @@ export interface View {
   applyEdit(edit: Edit, result: ApplyResult): void;
   /** Commits input that is still being typed (called before save). */
   flush?(): void;
-  /** Printable HTML when the visible DOM is not the whole document (virtualised sheets). */
-  printHtml?(): string;
+  /** Printable HTML when the visible DOM is not the whole document (virtualised sheets, lazily drawn pages). */
+  printHtml?(): string | Promise<string>;
   dispose(): void;
 }
 

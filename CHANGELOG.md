@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- E-books: EPUB files (.epub) open in a reader: chapters in reading order, pictures, links between chapters, a Contents sidebar from the book's table of contents, Find, zoom and Paper view. Read-only. Books protected by DRM are refused with a message; scripts, styles and remote content in the book are never loaded.
+- E-books: DjVu files (.djvu, .djv) open in a page viewer: pages are drawn as you scroll, page buttons, zoom, Find in the text layer (when the file has one), Print of all pages. Read-only. The decoder (djvu-rs, MIT) is WebAssembly that loads only for DjVu files; their editor page may compile WebAssembly, nothing else changes in the security policy. Indirect DjVu (an index file with separate page files) is not supported.
+- Spreadsheets: Find & Replace (Ctrl+H, or the arrow in the find bar): Replace changes the current cell, Replace all changes every matching cell in all sheets as one undo step. Not offered for read-only sheets.
+- Spreadsheets: zoom (50-300 %), remembered per file.
+- CSV and TSV: the status line shows the delimiter, encoding and line ends of the file, and how many rows have a different number of fields than the first row; those rows are marked in the row header (the tooltip gives both counts). Column header tooltips show the text of the first row.
 - Spreadsheets (xlsx, ods, csv, tsv): Ctrl+Arrow jumps to the edge of the data (Ctrl+Shift+Arrow selects to it), Home / End go to the start / last used cell of the row, Ctrl+Home / Ctrl+End to the first / last cell, Page Up / Page Down move by a screen; Shift extends the selection. Ctrl+Page Up / Down still switch editor tabs.
 - Spreadsheets: fill down (Ctrl+D) and fill right (Ctrl+R) copy the first row or column of the selection (or the cell above / to the left) into the rest; formula references move along, `$` parts stay. One undo step.
 - PDF: pages sidebar (button at the left of the toolbar, off by default): page thumbnails, click to go to a page, deleted and rotated pages shown as such; an Outline tab when the PDF has bookmarks.

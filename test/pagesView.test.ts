@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PagesModel, RenderedPage } from '../src/shared/model.ts';
 import { createToolbar } from '../src/webview/ui/toolbar.ts';
 import { setStatusSink } from '../src/webview/viewState.ts';
-import { renderPagesView } from '../src/webview/views/pagesView.ts';
+import { PRINT_DPI, renderPagesView } from '../src/webview/views/pagesView.ts';
 
 // A controllable IntersectionObserver: tests decide which pages are "near the viewport".
 class FakeIO {
@@ -205,5 +205,29 @@ describe('pages view', () => {
   it('copes with an empty document and a missing renderer', () => {
     renderPagesView(root, model(0), createToolbar());
     expect(root.textContent).toContain('no pages');
+  });
+
+  it('prints every page, drawn at print resolution, not only the pages near the viewport', async () => {
+    vi.stubGlobal('ImageData', class {
+      constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ putImageData() {} } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,AAAA');
+    const calls: [number, number][] = [];
+    const view = renderPagesView(root, model(3), createToolbar(), async (page, dpi) => {
+      calls.push([page, dpi]);
+      if (page === 1) throw new Error('broken page');
+      return pix(2, 2);
+    });
+    const html = await view.printHtml!();
+    vi.restoreAllMocks();
+    expect(calls.filter(([, dpi]) => dpi === PRINT_DPI).map(([p]) => p)).toEqual([0, 1, 2]);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect([...doc.querySelectorAll('img')].map((i) => i.alt)).toEqual(['Page 1', 'Page 3']);
+    // 960 px at 96 dpi: 10 inches wide on paper
+    expect(doc.querySelector('img')!.getAttribute('style')).toContain('width:10.00in');
+    expect(doc.body.textContent).toContain('Page 2 cannot be displayed.');
+    expect(status.some((t) => t === 'Preparing page 3 of 3 for printing')).toBe(true);
+    expect(status.at(-1)).toBe('Page 1 of 3');
   });
 });
