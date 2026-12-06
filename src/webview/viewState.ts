@@ -9,6 +9,8 @@ export interface ViewState {
   sheet?: number;
   /** PDF: the pages sidebar is open. */
   pdfSidebar?: boolean;
+  /** E-book: the contents sidebar is open. */
+  bookToc?: boolean;
   /** Word / Writer: show the page as white paper. */
   paper?: boolean;
 }

@@ -8,7 +8,12 @@ const ALLOWED_TAGS = new Set([
   'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'u', 's', 'sub', 'sup',
   'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img', 'br', 'span',
 ]);
-const VOID_TAGS = new Set(['br', 'img']);
+const VOID_TAGS = new Set(['br', 'img', 'hr']);
+/** Extra tags e-books may use (pass as `extraTags`); the defaults above are unchanged for every other caller. */
+export const BOOK_TAGS: ReadonlySet<string> = new Set([
+  'blockquote', 'pre', 'code', 'hr', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'div', 'section', 'aside',
+  'small', 'b', 'i', 'cite', 'caption', 'abbr', 'q',
+]);
 /** Elements removed together with everything inside them. */
 const DROP_WITH_CONTENT = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'noscript', 'template', 'svg', 'math',
@@ -23,6 +28,10 @@ export interface SanitizeHooks {
   textOverride?(el: Element, tag: string): string | undefined;
   /** If it returns a string, the element's content is replaced by that HTML (must already be safe). */
   htmlOverride?(el: Element, tag: string): string | undefined;
+  /** Additional allowed tags (e-books); omitted for the default allowlist. */
+  extraTags?: ReadonlySet<string>;
+  /** For a link inside the book: returns its `data-target` value (the link is then emitted without an href), '' to unwrap the link, undefined for the normal handling. */
+  internalLink?(el: Element): string | undefined;
 }
 
 export function escapeHtml(s: string): string {
@@ -69,8 +78,11 @@ function sanitizeNode(node: Node, hooks: SanitizeHooks): string {
   const el = node as Element;
   const tag = (el.localName || el.nodeName).toLowerCase();
   if (DROP_WITH_CONTENT.has(tag)) return '';
-  if (!ALLOWED_TAGS.has(tag)) return sanitizeChildren(el, hooks); // unwrap
+  if (!ALLOWED_TAGS.has(tag) && !hooks.extraTags?.has(tag)) return sanitizeChildren(el, hooks); // unwrap
   if (tag === 'a') {
+    const target = hooks.internalLink?.(el);
+    if (target === '') return sanitizeChildren(el, hooks); // not a place in the book: plain text
+    if (target !== undefined) return `<a data-target="${escapeHtml(target)}">${sanitizeChildren(el, hooks)}</a>`;
     const href = el.getAttribute('href') ?? '';
     // In-document anchors keep their href. Safe external links (http, https, mailto) are kept
     // only as an inert data-href (shown and editable, never followed); anything else becomes text.

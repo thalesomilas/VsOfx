@@ -3,8 +3,13 @@
 // libraries it needs.
 import type { FormatAdapter } from '../adapters/Adapter';
 import { assertOfficePackage, assertPdf, withBatches } from '../adapters/common';
+import { isZip } from '../adapters/zip';
 import { isTextFormat, type Format } from '../../shared/model';
 import type { LoadResult, WorkerRequest, WorkerResponse } from '../protocol';
+
+function assertZipOr(bytes: Uint8Array, message: string): void {
+  if (!isZip(bytes)) throw new Error(message);
+}
 
 export function runWorker(factory: (format: Format) => FormatAdapter): void {
   let adapter: FormatAdapter | undefined;
@@ -23,6 +28,7 @@ export function runWorker(factory: (format: Format) => FormatAdapter): void {
       switch (req.op) {
         case 'load': {
           if (req.format === 'pdf') assertPdf(req.bytes);
+          else if (req.format === 'epub') assertZipOr(req.bytes, 'This file is not a valid EPUB e-book.');
           else if (req.format !== 'djvu' && !isTextFormat(req.format)) assertOfficePackage(req.bytes); // the DjVu adapter checks its own header
           adapter = withBatches(factory(req.format));
           const model = await adapter.load(req.bytes, req.edits);
